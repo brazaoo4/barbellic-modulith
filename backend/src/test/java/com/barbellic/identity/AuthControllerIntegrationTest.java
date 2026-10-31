@@ -22,6 +22,7 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -198,10 +199,29 @@ class AuthControllerIntegrationTest {
     }
 
     @Test
-    @DisplayName("GET /me: unauthenticated request without cookies returns 401 Unauthorized")
+    @DisplayName("GET /me: authenticated request with Authorization Bearer header resolves AuthenticatedUser principal")
+    void me_withAuthorizationHeader_shouldReturnCurrentUser() throws Exception {
+        Cookie accessCookie = registerTestUserAndGetCookie("athlete_header@barbellic.io", "Password123!", CookieHelper.ACCESS_COOKIE);
+        String rawToken = accessCookie.getValue();
+
+        mockMvc.perform(get("/api/v1/auth/me")
+                .header("Authorization", "Bearer " + rawToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.email").value("athlete_header@barbellic.io"))
+            .andExpect(jsonPath("$.role").value("ROLE_USER"))
+            .andExpect(jsonPath("$.userId").isNotEmpty());
+    }
+
+    @Test
+    @DisplayName("GET /me: unauthenticated request returns 401 Unauthorized with RFC 7807 ProblemDetail")
     void me_withoutCookies_shouldReturnUnauthorized() throws Exception {
         mockMvc.perform(get("/api/v1/auth/me"))
-            .andExpect(status().isUnauthorized());
+            .andExpect(status().isUnauthorized())
+            .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+            .andExpect(jsonPath("$.title").value("Unauthorized"))
+            .andExpect(jsonPath("$.status").value(401))
+            .andExpect(jsonPath("$.detail").value("Full authentication is required to access this resource."))
+            .andExpect(jsonPath("$.path").value("/api/v1/auth/me"));
     }
 
     private void registerTestUser(String email, String password) throws Exception {
