@@ -40,16 +40,16 @@ Build the repository skeleton, local container stack, and automated architecture
 
 Implement native Barbellic user accounts, JWT cookie authentication, and third-party account-linking workflows.
 
-### Story 1.5.1: Native User Registration, Argon2 Hashing & JWT Cookies
+### Story 1.5.1: Native User Registration, Argon2 Hashing & JWT Cookies [COMPLETED]
 
-- **Task 1:** Create the `identity` module with Flyway migration `V1__init_identity_schema.sql` for the `app_users` table, including a configurable `barbellic.auth.registration-enabled=true` flag so self-hosters can disable public signups after creating their own account.
-- **Task 2:** Implement `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `POST /api/v1/auth/refresh`, and `POST /api/v1/auth/logout` using `Argon2PasswordEncoder`, Nimbus `JwtEncoder` (RSA-256 key pair), and Redis-backed refresh-token rotation.
+- **Task 1:** [x] Create the `identity` module with Flyway migration `V1__init_identity_schema.sql` for the `app_users` table, including a configurable `barbellic.auth.registration-enabled=true` flag so self-hosters can disable public signups after creating their own account.
+- **Task 2:** [x] Implement `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `POST /api/v1/auth/refresh`, and `POST /api/v1/auth/logout` using `Argon2PasswordEncoder`, Nimbus `JwtEncoder` (RSA-256 key pair), and Redis-backed refresh-token rotation.
 
-**Definition of Done:** Logging in sets `hc_access_token` and `hc_refresh_token` `HttpOnly` cookies; reusing an old rotated refresh token invalidates the entire token family in Redis.
+**Definition of Done:** Logging in sets `bb_access_token` and `bb_refresh_token` `HttpOnly` cookies; reusing an old rotated refresh token invalidates the entire token family in Redis. Verified via `AuthControllerIntegrationTest`.
 
 ### Story 1.5.2: Spring Security 7 FilterChain & `@CurrentUser` Annotation
 
-- **Task 1:** Configure `SecurityFilterChain` using Spring Security 7 Lambda DSL, disabling CSRF for stateless API routes or configuring `CookieCsrfTokenRepository`, and wiring a custom `BearerTokenResolver` that reads `hc_access_token` from cookies.
+- **Task 1:** Configure `SecurityFilterChain` using Spring Security 7 Lambda DSL, disabling CSRF for stateless API routes or configuring `CookieCsrfTokenRepository`, and wiring a custom `BearerTokenResolver` that reads `bb_access_token` from cookies (with optional header fallback).
 - **Task 2:** Create a custom `@CurrentUser` meta-annotation (`@AuthenticationPrincipal`) so controller methods in `progression`, `coach`, or `ingestion` can inject `AuthenticatedUser user` without coupling to `identity` internals.
 - **Task 3:** Enable method-level authorization and apply role- and ownership-aware checks to protected operations so users cannot access another user's workouts, connections, or coaching data.
 
