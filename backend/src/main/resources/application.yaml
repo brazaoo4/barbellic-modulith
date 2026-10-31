@@ -1,0 +1,51 @@
+spring:
+  application:
+    name: barbellic
+  threads:
+    virtual:
+      enabled: true
+  # PostgreSQL (identity & progression)
+  datasource:
+    url: jdbc:postgresql://localhost:5432/barbellic
+    username: barbellic
+    password: barbellic_password
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+
+  # MongoDB (coach)
+  mongodb:
+    uri: mongodb://barbellic:barbellic_password@localhost:27017/barbellic_coach?authSource=admin
+
+  data:
+    # Redis (ingestion tokens & caching)
+    redis:
+      repositories:
+        enabled: false
+      host: localhost
+      port: 6379
+      password: barbellic_password
+
+  # Apache Kafka (KRaft)
+  kafka:
+    bootstrap-servers: localhost:9092
+    consumer:
+      group-id: barbellic-group
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      properties:
+        spring.json.trusted.packages: "com.barbellic.*"
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+
+barbellic:
+  auth:
+    registration-enabled: true
+    cookie:
+      secure: false
+    jwt:
+      keys-dir: keys
