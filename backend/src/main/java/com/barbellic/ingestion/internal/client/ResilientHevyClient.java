@@ -1,5 +1,6 @@
 package com.barbellic.ingestion.internal.client;
 
+import com.barbellic.ingestion.event.SetType;
 import com.barbellic.ingestion.internal.domain.AuthType;
 import com.barbellic.ingestion.internal.service.HevyReauthRequiredException;
 import com.barbellic.ingestion.internal.service.HevyTokenService;
@@ -52,7 +53,7 @@ public class ResilientHevyClient {
                 throw e;
             }
         }
-        return hevyApiClient.getWorkoutsPro(token, since, 1, 20);
+        return fetchProWorkouts(token, since);
     }
 
     private HevyWorkoutsResponse fetchWebWorkouts(String token, @Nullable String since) {
@@ -113,24 +114,129 @@ public class ResilientHevyClient {
         return new HevyWorkoutsResponse(1, 1, normalized);
     }
 
+    private HevyWorkoutsResponse fetchProWorkouts(String token, @Nullable String since) {
+        Instant sinceInstant = (since != null && !since.isBlank()) ? Instant.parse(since) : null;
+        List<HevyWorkoutsResponse.HevyWorkout> normalized = new ArrayList<>();
+        int page = 1;
+        int pageCount = 1;
+
+        while (page <= pageCount && page <= MAX_PAGES) {
+            HevyProWorkoutsResponse proResponse;
+            try {
+                proResponse = hevyApiClient.getWorkoutsPro(token, since, page, PAGE_SIZE);
+            } catch (HttpClientErrorException.NotFound e) {
+                break; // Hevy returns 404 when offset/page is past the end
+            }
+
+            if (proResponse == null || proResponse.workouts() == null || proResponse.workouts().isEmpty()) {
+                break;
+            }
+
+            pageCount = proResponse.pageCount();
+            boolean reachedOldWorkouts = false;
+
+            for (var w : proResponse.workouts()) {
+                Instant workoutStart = parseInstant(w.startTime());
+
+                if (sinceInstant != null && !workoutStart.isAfter(sinceInstant)) {
+                    reachedOldWorkouts = true;
+                    break;
+                }
+
+                List<HevyWorkoutsResponse.HevySet> sets = normalizeProSets(w);
+                String endTimeStr = w.endTime() != null ? parseInstant(w.endTime()).toString() : null;
+
+                normalized.add(new HevyWorkoutsResponse.HevyWorkout(
+                    w.id(),
+                    w.title() != null ? w.title() : "Workout",
+                    workoutStart.toString(),
+                    endTimeStr,
+                    sets
+                ));
+            }
+
+            if (reachedOldWorkouts || proResponse.workouts().size() < PAGE_SIZE) {
+                break;
+            }
+
+            page++;
+        }
+        return new HevyWorkoutsResponse(1, 1, normalized);
+    }
+
     private List<HevyWorkoutsResponse.HevySet> normalizeSets(HevyWebWorkoutsResponse.HevyWebWorkout w) {
         List<HevyWorkoutsResponse.HevySet> sets = new ArrayList<>();
         if (w.exercises() != null) {
-            w.exercises().forEach(e -> {
+            for (int eIdx = 0; eIdx < w.exercises().size(); eIdx++) {
+                var e = w.exercises().get(eIdx);
+                int exerciseIndex = e.index() != null ? e.index() : eIdx;
+                String templateId = e.exerciseTemplateId() != null ? e.exerciseTemplateId() : e.templateId();
                 if (e.sets() != null) {
-                    e.sets().forEach(s -> {
+                    for (var s : e.sets()) {
+                        String rawType = s.setType() != null ? s.setType()
+                            : s.indicator() != null ? s.indicator()
+                            : s.type();
+                        SetType setType = SetType.fromString(rawType);
                         sets.add(new HevyWorkoutsResponse.HevySet(
+                            exerciseIndex,
                             e.title() != null ? e.title() : "Unknown Exercise",
+                            templateId,
                             s.index(),
-                            s.weightKg() != null ? s.weightKg() : 0.0,
-                            s.reps() != null ? s.reps() : 0,
-                            s.rpe() != null ? s.rpe() : 0.0
+                            setType,
+                            s.weightKg(),
+                            s.reps(),
+                            s.rpe(),
+                            s.durationSeconds(),
+                            s.distanceMeters()
                         ));
-                    });
+                    }
                 }
-            });
+            }
         }
         return sets;
+    }
+
+    private List<HevyWorkoutsResponse.HevySet> normalizeProSets(HevyProWorkoutsResponse.ProWorkout w) {
+        List<HevyWorkoutsResponse.HevySet> sets = new ArrayList<>();
+        if (w.exercises() != null) {
+            for (int eIdx = 0; eIdx < w.exercises().size(); eIdx++) {
+                var exercise = w.exercises().get(eIdx);
+                int exerciseIndex = exercise.index() != 0 ? exercise.index() : eIdx;
+                if (exercise.sets() != null) {
+                    for (var s : exercise.sets()) {
+                        SetType setType = SetType.fromString(s.type());
+                        sets.add(new HevyWorkoutsResponse.HevySet(
+                            exerciseIndex,
+                            exercise.title() != null ? exercise.title() : "Unknown Exercise",
+                            exercise.exerciseTemplateId(),
+                            s.index(),
+                            setType,
+                            s.weightKg(),
+                            s.reps(),
+                            s.rpe(),
+                            s.durationSeconds(),
+                            s.distanceMeters()
+                        ));
+                    }
+                }
+            }
+        }
+        return sets;
+    }
+
+    private Instant parseInstant(@Nullable String timeStr) {
+        if (timeStr == null || timeStr.isBlank()) {
+            return Instant.now();
+        }
+        try {
+            return Instant.parse(timeStr);
+        } catch (Exception e) {
+            try {
+                return Instant.ofEpochSecond(Long.parseLong(timeStr));
+            } catch (Exception ex) {
+                return Instant.now();
+            }
+        }
     }
 
     public HevyWorkoutsResponse hevyFallback(UUID userId, String token, AuthType authType, String since, Throwable ex) {

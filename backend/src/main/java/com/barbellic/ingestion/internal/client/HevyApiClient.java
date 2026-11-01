@@ -19,11 +19,11 @@ public interface HevyApiClient {
 
     // Official Developer Pro API
     @GetExchange("/v1/workouts")
-    HevyWorkoutsResponse getWorkoutsPro(
+    HevyProWorkoutsResponse getWorkoutsPro(
         @RequestHeader("api-key") String apiKey,
         @RequestParam(name = "since", required = false) String since,
         @RequestParam(name = "page", defaultValue = "1") int page,
-        @RequestParam(name = "pageSize", defaultValue = "20") int pageSize
+        @RequestParam(name = "pageSize", defaultValue = "10") int pageSize
     );
 
     // Free Web API: User Profile

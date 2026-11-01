@@ -3,10 +3,9 @@ package com.barbellic.ingestion.internal.service;
 import com.barbellic.ingestion.event.WorkoutSyncedEvent;
 import com.barbellic.ingestion.internal.client.HevyWorkoutsResponse;
 import com.barbellic.ingestion.internal.client.ResilientHevyClient;
-import com.barbellic.ingestion.internal.domain.AuthType;
-import com.barbellic.ingestion.internal.domain.ConnectionStatus;
-import com.barbellic.ingestion.internal.domain.HevyConnection;
+import com.barbellic.ingestion.internal.domain.*;
 import com.barbellic.ingestion.internal.repository.HevyConnectionRepository;
+import com.barbellic.ingestion.internal.repository.HevyWorkoutSyncDataRepository;
 import com.barbellic.ingestion.internal.security.AesGcmTokenEncryptor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -15,17 +14,23 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
 
 @Service
 public class HevySyncService {
     private static final Logger log = LoggerFactory.getLogger(HevySyncService.class);
+    private static final Duration SYNC_LOOKBACK = Duration.ofDays(3);
 
     private final HevyConnectionRepository connectionRepository;
+    private final HevyWorkoutSyncDataRepository syncDataRepository;
     private final StringRedisTemplate redisTemplate;
     private final AesGcmTokenEncryptor encryptor;
     private final ResilientHevyClient resilientHevyClient;
@@ -33,12 +38,14 @@ public class HevySyncService {
 
     public HevySyncService(
         HevyConnectionRepository connectionRepository,
+        HevyWorkoutSyncDataRepository syncDataRepository,
         StringRedisTemplate redisTemplate,
         AesGcmTokenEncryptor encryptor,
         ResilientHevyClient resilientHevyClient,
         ApplicationEventPublisher eventPublisher
     ) {
         this.connectionRepository = connectionRepository;
+        this.syncDataRepository = syncDataRepository;
         this.redisTemplate = redisTemplate;
         this.encryptor = encryptor;
         this.resilientHevyClient = resilientHevyClient;
@@ -72,7 +79,9 @@ public class HevySyncService {
             throw new IllegalStateException("Failed to decrypt stored credentials", e);
         }
 
-        String since = connection.getLastSyncedAt() != null ? connection.getLastSyncedAt().toString() : null;
+        String since = connection.getLastSyncedAt() != null
+            ? connection.getLastSyncedAt().minus(SYNC_LOOKBACK).toString()
+            : null;
         HevyWorkoutsResponse response = resilientHevyClient.fetchWorkouts(connection.getUserId(), token, connection.getAuthType(), since);
 
         int count = 0;
@@ -82,11 +91,16 @@ public class HevySyncService {
                 if (workout.sets() != null) {
                     for (var s : workout.sets()) {
                         sets.add(new WorkoutSyncedEvent.SetData(
+                            s.exerciseIndex(),
                             s.exerciseTitle(),
+                            s.exerciseTemplateId(),
                             s.setIndex(),
+                            s.setType(),
                             s.weightKg(),
                             s.reps(),
-                            s.rpe()
+                            s.rpe(),
+                            s.durationSeconds(),
+                            s.distanceMeters()
                         ));
                     }
                 }
@@ -100,14 +114,14 @@ public class HevySyncService {
                     sets
                 );
 
-                String syncHashKey = "sync:hash:" + userId + ":" + workout.id();
-                String payloadSignature = workout.id() + ":" + workout.startTime() + ":" + sets.size();
-                String previousSignature = redisTemplate.opsForValue().get(syncHashKey);
-                if (payloadSignature.equals(previousSignature)) {
-                    continue; // Already synced this exact workout state
+                String hash = contentHash(workout);
+                var state = syncDataRepository.findById(new HevyWorkoutSyncDataId(userId, workout.id()));
+                if (state.isPresent() && state.get().getPayloadHash().equals(hash)) {
+                    continue;
                 }
-                eventPublisher.publishEvent(event);
-                redisTemplate.opsForValue().set(syncHashKey, payloadSignature, Duration.ofDays(90));
+                eventPublisher.publishEvent(event);   // outbox row
+                syncDataRepository.save(state.map(s -> s.withHash(hash))
+                    .orElseGet(() -> new HevyWorkoutSyncData(userId, workout.id(), hash)));  // same transaction
                 count++;
             }
         }
@@ -118,5 +132,33 @@ public class HevySyncService {
 
         log.info("Synced {} workouts for user {}", count, userId);
         return new SyncResult("SYNCED", count, syncTimestamp);
+    }
+
+    public static String contentHash(HevyWorkoutsResponse.HevyWorkout w) {
+        var canonical = new StringBuilder()
+            .append(w.id()).append('|').append(w.title()).append('|')
+            .append(w.startTime()).append('|').append(w.endTime());
+        if (w.sets() != null) {
+            for (var s : w.sets()) {
+                canonical.append('|')
+                    .append(s.exerciseIndex()).append(':')
+                    .append(s.exerciseTitle()).append(':')
+                    .append(s.exerciseTemplateId()).append(':')
+                    .append(s.setIndex()).append(':')
+                    .append(s.setType()).append(':')
+                    .append(s.weightKg()).append(':')
+                    .append(s.reps()).append(':')
+                    .append(s.rpe()).append(':')
+                    .append(s.durationSeconds()).append(':')
+                    .append(s.distanceMeters());
+            }
+        }
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                .digest(canonical.toString().getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
     }
 }

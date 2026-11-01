@@ -3,6 +3,7 @@ package com.barbellic.ingestion.internal.poller;
 
 import com.barbellic.ingestion.internal.domain.ConnectionStatus;
 import com.barbellic.ingestion.internal.repository.HevyConnectionRepository;
+import com.barbellic.ingestion.internal.service.HevySyncCoordinator;
 import com.barbellic.ingestion.internal.service.HevySyncService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -17,14 +18,14 @@ public class JitteredWorkoutPoller {
 
     private static final Logger log = LoggerFactory.getLogger(JitteredWorkoutPoller.class);
     private final HevyConnectionRepository hevyConnectionRepository;
-    private final HevySyncService hevySyncService;
+    private final HevySyncCoordinator hevySyncCoordinator;
 
     public JitteredWorkoutPoller(
         HevyConnectionRepository hevyConnectionRepository,
-        HevySyncService hevySyncService
+        HevySyncCoordinator hevySyncCoordinator
     ) {
         this.hevyConnectionRepository = hevyConnectionRepository;
-        this.hevySyncService = hevySyncService;
+        this.hevySyncCoordinator = hevySyncCoordinator;
     }
 
     @Scheduled(cron = "0 0,30 * * * *")
@@ -39,7 +40,7 @@ public class JitteredWorkoutPoller {
 
         hevyConnectionRepository.findByConnectionStatus(ConnectionStatus.CONNECTED).forEach(conn -> {
             try {
-                hevySyncService.syncUserWorkouts(conn.getUserId());
+                hevySyncCoordinator.syncUserWorkouts(conn.getUserId());
             } catch (Exception e) {
                 log.warn("Scheduled sync failed for user {}: {}", conn.getUserId(), e.getMessage());
             }

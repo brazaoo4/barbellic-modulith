@@ -17,10 +17,15 @@ public record WorkoutSyncedEvent(
     List<SetData> sets
 ) {
     public record SetData(
+        int exerciseIndex,
         String exerciseTitle,
+        @Nullable String exerciseTemplateId,
         int setIndex,
-        double weightKg,
-        int reps,
-        double rpe
+        SetType setType,
+        @Nullable Double weightKg,
+        @Nullable Integer reps,
+        @Nullable Double rpe,
+        @Nullable Integer durationSeconds,
+        @Nullable Double distanceMeters
     ) {}
 }

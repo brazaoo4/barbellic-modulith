@@ -22,18 +22,18 @@ import java.util.UUID;
 public class ConnectionService {
     private static final Logger log = LoggerFactory.getLogger(ConnectionService.class);
 
-    private final HevySyncService hevySyncService;
+    private final HevySyncCoordinator hevySyncCoordinator;
     private final HevyTokenService hevyTokenService;
     private final HevyConnectionRepository hevyConnectionRepository;
     private final PlaywrightRecaptchaProvider playwrightRecaptchaProvider;
 
     public ConnectionService(
-        HevySyncService hevySyncService,
+        HevySyncCoordinator hevySyncCoordinator,
         HevyTokenService hevyTokenService,
         HevyConnectionRepository hevyConnectionRepository,
         PlaywrightRecaptchaProvider playwrightRecaptchaProvider
     ) {
-        this.hevySyncService = hevySyncService;
+        this.hevySyncCoordinator = hevySyncCoordinator;
         this.hevyTokenService = hevyTokenService;
         this.hevyConnectionRepository = hevyConnectionRepository;
         this.playwrightRecaptchaProvider = playwrightRecaptchaProvider;
@@ -78,7 +78,7 @@ public class ConnectionService {
         hevyConnectionRepository.save(connection);
 
         try {
-            hevySyncService.syncUserWorkouts(userId);
+            hevySyncCoordinator.syncUserWorkouts(userId);
         } catch (Exception e) {
             log.warn("Initial auto-sync encountered an issue: {}", e.getMessage());
         }

@@ -3,10 +3,9 @@ package com.barbellic.ingestion;
 import com.barbellic.ingestion.event.WorkoutSyncedEvent;
 import com.barbellic.ingestion.internal.client.HevyWorkoutsResponse;
 import com.barbellic.ingestion.internal.client.ResilientHevyClient;
-import com.barbellic.ingestion.internal.domain.AuthType;
-import com.barbellic.ingestion.internal.domain.ConnectionStatus;
-import com.barbellic.ingestion.internal.domain.HevyConnection;
+import com.barbellic.ingestion.internal.domain.*;
 import com.barbellic.ingestion.internal.repository.HevyConnectionRepository;
+import com.barbellic.ingestion.internal.repository.HevyWorkoutSyncDataRepository;
 import com.barbellic.ingestion.internal.security.AesGcmTokenEncryptor;
 import com.barbellic.ingestion.internal.service.HevySyncService;
 import org.junit.jupiter.api.BeforeEach;
@@ -20,7 +19,6 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 
-import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -35,6 +33,9 @@ class HevySyncServiceTest {
 
     @Mock
     private HevyConnectionRepository connectionRepository;
+
+    @Mock
+    private HevyWorkoutSyncDataRepository syncDataRepository;
 
     @Mock
     private StringRedisTemplate redisTemplate;
@@ -58,6 +59,7 @@ class HevySyncServiceTest {
     void setUp() {
         syncService = new HevySyncService(
             connectionRepository,
+            syncDataRepository,
             redisTemplate,
             encryptor,
             resilientHevyClient,
@@ -103,7 +105,10 @@ class HevySyncServiceTest {
         assertThat(publishedEvent.hevyWorkoutId()).isEqualTo("w_99");
         assertThat(publishedEvent.title()).isEqualTo("Chest & Shoulders");
         assertThat(publishedEvent.sets()).hasSize(1);
-        assertThat(publishedEvent.sets().getFirst().exerciseTitle()).isEqualTo("Incline Press");
+        var publishedSet = publishedEvent.sets().getFirst();
+        assertThat(publishedSet.exerciseTitle()).isEqualTo("Incline Press");
+        assertThat(publishedSet.setType()).isEqualTo(com.barbellic.ingestion.event.SetType.NORMAL);
+        assertThat(publishedSet.exerciseIndex()).isEqualTo(0);
 
         // Verify connection timestamp updated
         verify(connectionRepository).save(connection);
@@ -153,15 +158,13 @@ class HevySyncServiceTest {
     }
 
     @Test
-    @DisplayName("syncUserWorkouts: skips publishing event if workout signature already exists in Redis")
+    @DisplayName("syncUserWorkouts: skips publishing event if workout hash already exists in DB")
     void syncUserWorkouts_duplicateWorkout_shouldSkipEventPublication() throws Exception {
         HevyConnection connection = new HevyConnection(userId, AuthType.OAUTH_CREDENTIALS, ConnectionStatus.CONNECTED, "hevy_u1");
         when(connectionRepository.findByUserId(userId)).thenReturn(Optional.of(connection));
-
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
         when(valueOperations.get("auth:hevy:token:" + userId)).thenReturn("enc_access_token");
         when(encryptor.decrypt("enc_access_token")).thenReturn("plain_access_token");
-
         var set1 = new HevyWorkoutsResponse.HevySet("Bench Press", 0, 100.0, 5, 9.0);
         var workout = new HevyWorkoutsResponse.HevyWorkout(
             "w_100",
@@ -173,14 +176,12 @@ class HevySyncServiceTest {
         var response = new HevyWorkoutsResponse(1, 1, List.of(workout));
         when(resilientHevyClient.fetchWorkouts(eq(userId), eq("plain_access_token"), eq(AuthType.OAUTH_CREDENTIALS), isNull()))
             .thenReturn(response);
-
-        // Simulate identical signature already stored in Redis
-        String syncHashKey = "sync:hash:" + userId + ":w_100";
-        String payloadSignature = "w_100:2026-10-30T10:00:00Z:1";
-        when(valueOperations.get(syncHashKey)).thenReturn(payloadSignature);
-
+        // Pre-existing sync state in DB with matching SHA-256 hash
+        String matchingHash = HevySyncService.contentHash(workout);
+        HevyWorkoutSyncData existingState = new HevyWorkoutSyncData(userId, "w_100", matchingHash);
+        when(syncDataRepository.findById(new HevyWorkoutSyncDataId(userId, "w_100")))
+            .thenReturn(Optional.of(existingState));
         HevySyncService.SyncResult result = syncService.syncUserWorkouts(userId);
-
         assertThat(result.status()).isEqualTo("SYNCED");
         assertThat(result.workoutsSynced()).isEqualTo(0);
         verifyNoInteractions(eventPublisher);

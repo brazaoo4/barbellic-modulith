@@ -5,6 +5,7 @@ import com.barbellic.identity.CurrentUser;
 import com.barbellic.ingestion.internal.domain.AuthType;
 import com.barbellic.ingestion.internal.domain.ConnectionStatus;
 import com.barbellic.ingestion.internal.service.ConnectionService;
+import com.barbellic.ingestion.internal.service.HevySyncCoordinator;
 import com.barbellic.ingestion.internal.service.HevySyncService;
 import com.barbellic.ingestion.internal.strategy.CsvImportAuth;
 import com.barbellic.ingestion.internal.strategy.HevyAuthStrategy;
@@ -24,14 +25,14 @@ import org.springframework.web.bind.annotation.RestController;
 public class HevyConnectionController {
 
     private final ConnectionService connectionService;
-    private final HevySyncService hevySyncService;
+    private final HevySyncCoordinator hevySyncCoordinator;
 
     public HevyConnectionController(
         ConnectionService connectionService,
-        HevySyncService hevySyncService
+        HevySyncCoordinator hevySyncCoordinator
     ) {
         this.connectionService = connectionService;
-        this.hevySyncService = hevySyncService;
+        this.hevySyncCoordinator = hevySyncCoordinator;
     }
 
     public record LinkHevyRequest(
@@ -72,7 +73,7 @@ public class HevyConnectionController {
     public ResponseEntity<HevySyncService.SyncResult> syncWorkouts(
         @CurrentUser AuthenticatedUser user
     ) {
-        HevySyncService.SyncResult result = hevySyncService.syncUserWorkouts(user.userId());
+        HevySyncService.SyncResult result = hevySyncCoordinator.syncUserWorkouts(user.userId());
         return ResponseEntity.ok(result);
     }
 
