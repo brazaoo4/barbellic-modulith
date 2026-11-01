@@ -151,4 +151,39 @@ class HevySyncServiceTest {
             .isInstanceOf(IllegalStateException.class)
             .hasMessageContaining("No stored credentials found");
     }
+
+    @Test
+    @DisplayName("syncUserWorkouts: skips publishing event if workout signature already exists in Redis")
+    void syncUserWorkouts_duplicateWorkout_shouldSkipEventPublication() throws Exception {
+        HevyConnection connection = new HevyConnection(userId, AuthType.OAUTH_CREDENTIALS, ConnectionStatus.CONNECTED, "hevy_u1");
+        when(connectionRepository.findByUserId(userId)).thenReturn(Optional.of(connection));
+
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get("auth:hevy:token:" + userId)).thenReturn("enc_access_token");
+        when(encryptor.decrypt("enc_access_token")).thenReturn("plain_access_token");
+
+        var set1 = new HevyWorkoutsResponse.HevySet("Bench Press", 0, 100.0, 5, 9.0);
+        var workout = new HevyWorkoutsResponse.HevyWorkout(
+            "w_100",
+            "Chest Day",
+            "2026-10-30T10:00:00Z",
+            null,
+            List.of(set1)
+        );
+        var response = new HevyWorkoutsResponse(1, 1, List.of(workout));
+        when(resilientHevyClient.fetchWorkouts(eq(userId), eq("plain_access_token"), eq(AuthType.OAUTH_CREDENTIALS), isNull()))
+            .thenReturn(response);
+
+        // Simulate identical signature already stored in Redis
+        String syncHashKey = "sync:hash:" + userId + ":w_100";
+        String payloadSignature = "w_100:2026-10-30T10:00:00Z:1";
+        when(valueOperations.get(syncHashKey)).thenReturn(payloadSignature);
+
+        HevySyncService.SyncResult result = syncService.syncUserWorkouts(userId);
+
+        assertThat(result.status()).isEqualTo("SYNCED");
+        assertThat(result.workoutsSynced()).isEqualTo(0);
+        verifyNoInteractions(eventPublisher);
+        verify(connectionRepository).save(connection);
+    }
 }

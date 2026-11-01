@@ -176,4 +176,28 @@ class ResilientHevyClientTest {
         var set = response.workouts().getFirst().exercises().getFirst().sets().getFirst();
         assertThat(set.weightKg()).isEqualTo(120.5);
     }
+
+    @Test
+    @DisplayName("fetchWorkouts (OAuth): stops pagination and excludes workouts older than since parameter")
+    void fetchWorkouts_oauth_withSinceTimestamp_shouldFilterOlderWorkouts() {
+        String token = "valid_web_token";
+        String authHeader = "Bearer " + token;
+
+        when(hevyApiClient.getAccountWeb(authHeader, "shelobs_hevy_web"))
+            .thenReturn(new HevyWebAccountResponse("hevy_u1", "athlete_zero", "athlete@test.com"));
+
+        // Workout 1: epoch 1793310000 -> 2026-10-29T21:40:00Z (NEWER than since)
+        var w1 = new HevyWebWorkoutsResponse.HevyWebWorkout("w_newer", "Newer Workout", 1793310000L, null, List.of());
+        // Workout 2: epoch 1793300000 -> 2026-10-29T18:53:20Z (OLDER than since)
+        var w2 = new HevyWebWorkoutsResponse.HevyWebWorkout("w_older", "Older Workout", 1793300000L, null, List.of());
+
+        when(hevyApiClient.getWorkoutsWeb(authHeader, "shelobs_hevy_web", "athlete_zero", 0))
+            .thenReturn(new HevyWebWorkoutsResponse(List.of(w1, w2)));
+
+        String since = "2026-10-29T20:00:00Z";
+        HevyWorkoutsResponse response = resilientHevyClient.fetchWorkouts(userId, token, AuthType.OAUTH_CREDENTIALS, since);
+
+        assertThat(response.workouts()).hasSize(1);
+        assertThat(response.workouts().getFirst().id()).isEqualTo("w_newer");
+    }
 }

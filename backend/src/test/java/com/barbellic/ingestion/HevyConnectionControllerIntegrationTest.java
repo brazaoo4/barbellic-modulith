@@ -5,6 +5,7 @@ import com.barbellic.identity.internal.repository.UserRepository;
 import com.barbellic.identity.internal.security.CookieHelper;
 import com.barbellic.ingestion.internal.client.HevyWorkoutsResponse;
 import com.barbellic.ingestion.internal.client.ResilientHevyClient;
+import com.barbellic.ingestion.internal.controller.HevyConnectionController;
 import com.barbellic.ingestion.internal.domain.AuthType;
 import com.barbellic.ingestion.internal.domain.ConnectionStatus;
 import com.barbellic.ingestion.internal.domain.HevyConnection;
@@ -100,6 +101,69 @@ class HevyConnectionControllerIntegrationTest {
         mockMvc.perform(get("/api/v1/connections/hevy/status").cookie(authCookie))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.status").value("DISCONNECTED"));
+    }
+
+    @Test
+    @DisplayName("POST /: links Hevy account via OAuth credentials, triggers initial sync, and returns 200 OK")
+    void linkAccount_oauthCredentials_shouldSaveConnectionAndSync() throws Exception {
+        Cookie authCookie = registerAndGetCookie("link_user@barbellic.io");
+        UUID userId = userRepository.findByEmail("link_user@barbellic.io").orElseThrow().getId();
+
+        when(playwrightRecaptchaProvider.login("hevy_athlete@barbellic.io", "Pass123!"))
+            .thenReturn(new com.barbellic.ingestion.internal.provider.HevyTokens("access_token_abc", "refresh_token_xyz", "hevy_u_999"));
+
+        when(resilientHevyClient.fetchWorkouts(eq(userId), eq("access_token_abc"), eq(AuthType.OAUTH_CREDENTIALS), any()))
+            .thenReturn(new HevyWorkoutsResponse(1, 1, List.of()));
+
+        var linkReq = new HevyConnectionController.LinkHevyRequest(
+            AuthType.OAUTH_CREDENTIALS,
+            "hevy_athlete@barbellic.io",
+            "Pass123!",
+            null
+        );
+
+        mockMvc.perform(post("/api/v1/connections/hevy")
+                .cookie(authCookie)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(linkReq)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("CONNECTED"));
+
+        HevyConnection saved = hevyConnectionRepository.findByUserId(userId).orElseThrow();
+        assertThat(saved.getConnectionStatus()).isEqualTo(ConnectionStatus.CONNECTED);
+        assertThat(saved.getAuthType()).isEqualTo(AuthType.OAUTH_CREDENTIALS);
+        assertThat(saved.getHevyUserId()).isEqualTo("hevy_u_999");
+        assertThat(redisTemplate.hasKey("auth:hevy:token:" + userId)).isTrue();
+        assertThat(redisTemplate.hasKey("auth:hevy:refresh:" + userId)).isTrue();
+    }
+
+    @Test
+    @DisplayName("POST /: links Hevy account via PRO API key and returns 200 OK")
+    void linkAccount_proApiKey_shouldSaveConnection() throws Exception {
+        Cookie authCookie = registerAndGetCookie("pro_link_user@barbellic.io");
+        UUID userId = userRepository.findByEmail("pro_link_user@barbellic.io").orElseThrow().getId();
+
+        when(resilientHevyClient.fetchWorkouts(eq(userId), eq("pro_key_12345"), eq(AuthType.PRO_API_KEY), any()))
+            .thenReturn(new HevyWorkoutsResponse(1, 1, List.of()));
+
+        var linkReq = new HevyConnectionController.LinkHevyRequest(
+            AuthType.PRO_API_KEY,
+            null,
+            null,
+            "pro_key_12345"
+        );
+
+        mockMvc.perform(post("/api/v1/connections/hevy")
+                .cookie(authCookie)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(linkReq)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("CONNECTED"));
+
+        HevyConnection saved = hevyConnectionRepository.findByUserId(userId).orElseThrow();
+        assertThat(saved.getConnectionStatus()).isEqualTo(ConnectionStatus.CONNECTED);
+        assertThat(saved.getAuthType()).isEqualTo(AuthType.PRO_API_KEY);
+        assertThat(redisTemplate.hasKey("auth:hevy:token:" + userId)).isTrue();
     }
 
     @Test
