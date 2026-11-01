@@ -49,3 +49,6 @@ barbellic:
       secure: false
     jwt:
       keys-dir: keys
+  encryption:
+    # 32 random bytes encoded in Base64 (AES-256)
+    secret-key: "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="

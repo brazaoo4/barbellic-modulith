@@ -1,0 +1,154 @@
+package com.barbellic.ingestion;
+
+import com.barbellic.ingestion.event.WorkoutSyncedEvent;
+import com.barbellic.ingestion.internal.client.HevyWorkoutsResponse;
+import com.barbellic.ingestion.internal.client.ResilientHevyClient;
+import com.barbellic.ingestion.internal.domain.AuthType;
+import com.barbellic.ingestion.internal.domain.ConnectionStatus;
+import com.barbellic.ingestion.internal.domain.HevyConnection;
+import com.barbellic.ingestion.internal.repository.HevyConnectionRepository;
+import com.barbellic.ingestion.internal.security.AesGcmTokenEncryptor;
+import com.barbellic.ingestion.internal.service.HevySyncService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+class HevySyncServiceTest {
+
+    @Mock
+    private HevyConnectionRepository connectionRepository;
+
+    @Mock
+    private StringRedisTemplate redisTemplate;
+
+    @Mock
+    private ValueOperations<String, String> valueOperations;
+
+    @Mock
+    private AesGcmTokenEncryptor encryptor;
+
+    @Mock
+    private ResilientHevyClient resilientHevyClient;
+
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
+
+    private HevySyncService syncService;
+    private final UUID userId = UUID.randomUUID();
+
+    @BeforeEach
+    void setUp() {
+        syncService = new HevySyncService(
+            connectionRepository,
+            redisTemplate,
+            encryptor,
+            resilientHevyClient,
+            eventPublisher
+        );
+    }
+
+    @Test
+    @DisplayName("syncUserWorkouts: successfully fetches workouts, publishes events, and updates last_synced_at")
+    void syncUserWorkouts_shouldFetchPublishAndStampTimestamp() throws Exception {
+        HevyConnection connection = new HevyConnection(userId, AuthType.OAUTH_CREDENTIALS, ConnectionStatus.CONNECTED, "hevy_u1");
+        when(connectionRepository.findByUserId(userId)).thenReturn(Optional.of(connection));
+
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get("auth:hevy:token:" + userId)).thenReturn("enc_access_token");
+        when(encryptor.decrypt("enc_access_token")).thenReturn("plain_access_token");
+
+        var set1 = new HevyWorkoutsResponse.HevySet("Incline Press", 0, 30.0, 10, 8.0);
+        var workout = new HevyWorkoutsResponse.HevyWorkout(
+            "w_99",
+            "Chest & Shoulders",
+            "2026-10-30T10:00:00Z",
+            "2026-10-30T11:00:00Z",
+            List.of(set1)
+        );
+        var response = new HevyWorkoutsResponse(1, 1, List.of(workout));
+
+        when(resilientHevyClient.fetchWorkouts(eq(userId), eq("plain_access_token"), eq(AuthType.OAUTH_CREDENTIALS), isNull()))
+            .thenReturn(response);
+
+        HevySyncService.SyncResult result = syncService.syncUserWorkouts(userId);
+
+        assertThat(result.status()).isEqualTo("SYNCED");
+        assertThat(result.workoutsSynced()).isEqualTo(1);
+        assertThat(result.lastSyncedAt()).isNotNull();
+
+        // Verify event was published
+        ArgumentCaptor<WorkoutSyncedEvent> eventCaptor = ArgumentCaptor.forClass(WorkoutSyncedEvent.class);
+        verify(eventPublisher).publishEvent(eventCaptor.capture());
+
+        WorkoutSyncedEvent publishedEvent = eventCaptor.getValue();
+        assertThat(publishedEvent.userId()).isEqualTo(userId);
+        assertThat(publishedEvent.hevyWorkoutId()).isEqualTo("w_99");
+        assertThat(publishedEvent.title()).isEqualTo("Chest & Shoulders");
+        assertThat(publishedEvent.sets()).hasSize(1);
+        assertThat(publishedEvent.sets().getFirst().exerciseTitle()).isEqualTo("Incline Press");
+
+        // Verify connection timestamp updated
+        verify(connectionRepository).save(connection);
+        assertThat(connection.getLastSyncedAt()).isNotNull();
+    }
+
+    @Test
+    @DisplayName("syncUserWorkouts: skips fetching for CSV_IMPORT auth type")
+    void syncUserWorkouts_csvImport_shouldSkip() {
+        HevyConnection connection = new HevyConnection(userId, AuthType.CSV_IMPORT, ConnectionStatus.CONNECTED, null);
+        when(connectionRepository.findByUserId(userId)).thenReturn(Optional.of(connection));
+
+        HevySyncService.SyncResult result = syncService.syncUserWorkouts(userId);
+
+        assertThat(result.status()).isEqualTo("SKIPPED_CSV");
+        assertThat(result.workoutsSynced()).isEqualTo(0);
+        verifyNoInteractions(resilientHevyClient);
+        verifyNoInteractions(eventPublisher);
+    }
+
+    @Test
+    @DisplayName("syncUserWorkouts: throws exception when connection is not CONNECTED")
+    void syncUserWorkouts_whenNotConnected_shouldThrowException() {
+        HevyConnection connection = new HevyConnection(userId, AuthType.OAUTH_CREDENTIALS, ConnectionStatus.NEEDS_REAUTH, "hevy_u1");
+        when(connectionRepository.findByUserId(userId)).thenReturn(Optional.of(connection));
+
+        assertThatThrownBy(() -> syncService.syncUserWorkouts(userId))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("not connected");
+
+        verifyNoInteractions(resilientHevyClient);
+        verifyNoInteractions(eventPublisher);
+    }
+
+    @Test
+    @DisplayName("syncUserWorkouts: throws exception when no stored token exists in Redis")
+    void syncUserWorkouts_whenNoTokenInRedis_shouldThrowException() {
+        HevyConnection connection = new HevyConnection(userId, AuthType.OAUTH_CREDENTIALS, ConnectionStatus.CONNECTED, "hevy_u1");
+        when(connectionRepository.findByUserId(userId)).thenReturn(Optional.of(connection));
+
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get("auth:hevy:token:" + userId)).thenReturn(null);
+
+        assertThatThrownBy(() -> syncService.syncUserWorkouts(userId))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("No stored credentials found");
+    }
+}
