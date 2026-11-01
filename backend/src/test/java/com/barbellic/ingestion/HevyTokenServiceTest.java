@@ -1,11 +1,13 @@
 package com.barbellic.ingestion;
 
+import com.barbellic.ingestion.event.SystemAlertEvent;
 import com.barbellic.ingestion.internal.client.HevyApiClient;
 import com.barbellic.ingestion.internal.domain.AuthType;
 import com.barbellic.ingestion.internal.domain.ConnectionStatus;
 import com.barbellic.ingestion.internal.domain.HevyConnection;
 import com.barbellic.ingestion.internal.repository.HevyConnectionRepository;
 import com.barbellic.ingestion.internal.security.AesGcmTokenEncryptor;
+import com.barbellic.ingestion.internal.service.HevyReauthRequiredException;
 import com.barbellic.ingestion.internal.service.HevyTokenService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -13,11 +15,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.web.client.HttpClientErrorException;
 
+import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -46,16 +50,19 @@ class HevyTokenServiceTest {
     @Mock
     private HevyConnectionRepository connectionRepository;
 
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
+
     private HevyTokenService tokenService;
     private final UUID userId = UUID.randomUUID();
 
     @BeforeEach
     void setUp() {
-        tokenService = new HevyTokenService(redisTemplate, encryptor, hevyApiClient, connectionRepository);
+        tokenService = new HevyTokenService(redisTemplate, encryptor, hevyApiClient, connectionRepository, eventPublisher);
     }
 
     @Test
-    @DisplayName("storeTokens: encrypts and saves both access and refresh tokens in Redis")
+    @DisplayName("storeTokens: encrypts and saves both access and refresh tokens in Redis with TTL")
     void storeTokens_shouldEncryptAndSaveBothTokens() throws Exception {
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
         when(encryptor.encrypt("plain_access")).thenReturn("enc_access");
@@ -63,8 +70,8 @@ class HevyTokenServiceTest {
 
         tokenService.storeTokens(userId, "plain_access", "plain_refresh");
 
-        verify(valueOperations).set("auth:hevy:token:" + userId, "enc_access");
-        verify(valueOperations).set("auth:hevy:refresh:" + userId, "enc_refresh");
+        verify(valueOperations).set("auth:hevy:token:" + userId, "enc_access", Duration.ofDays(90));
+        verify(valueOperations).set("auth:hevy:refresh:" + userId, "enc_refresh", Duration.ofDays(90));
     }
 
     @Test
@@ -84,12 +91,12 @@ class HevyTokenServiceTest {
         String resultToken = tokenService.refreshUserToken(userId);
 
         assertThat(resultToken).isEqualTo("new_access");
-        verify(valueOperations).set("auth:hevy:token:" + userId, "enc_new_access");
-        verify(valueOperations).set("auth:hevy:refresh:" + userId, "enc_new_refresh");
+        verify(valueOperations).set("auth:hevy:token:" + userId, "enc_new_access", Duration.ofDays(90));
+        verify(valueOperations).set("auth:hevy:refresh:" + userId, "enc_new_refresh", Duration.ofDays(90));
     }
 
     @Test
-    @DisplayName("refreshUserToken: marks NEEDS_REAUTH when no refresh token exists in Redis")
+    @DisplayName("refreshUserToken: marks NEEDS_REAUTH and publishes alert when no refresh token exists in Redis")
     void refreshUserToken_whenNoRefreshToken_shouldMarkNeedsReauth() {
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
         when(valueOperations.get("auth:hevy:refresh:" + userId)).thenReturn(null);
@@ -98,15 +105,16 @@ class HevyTokenServiceTest {
         when(connectionRepository.findByUserId(userId)).thenReturn(Optional.of(connection));
 
         assertThatThrownBy(() -> tokenService.refreshUserToken(userId))
-            .isInstanceOf(IllegalStateException.class)
+            .isInstanceOf(HevyReauthRequiredException.class)
             .hasMessageContaining("No refresh token found");
 
         assertThat(connection.getConnectionStatus()).isEqualTo(ConnectionStatus.NEEDS_REAUTH);
         verify(connectionRepository).save(connection);
+        verify(eventPublisher).publishEvent(any(SystemAlertEvent.class));
     }
 
     @Test
-    @DisplayName("refreshUserToken: marks NEEDS_REAUTH when Hevy rejects refresh token with 401")
+    @DisplayName("refreshUserToken: marks NEEDS_REAUTH and publishes alert when Hevy rejects refresh token with 401")
     void refreshUserToken_whenHevyRejects_shouldMarkNeedsReauth() throws Exception {
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
         when(valueOperations.get("auth:hevy:refresh:" + userId)).thenReturn("enc_refresh");
@@ -119,10 +127,11 @@ class HevyTokenServiceTest {
         when(connectionRepository.findByUserId(userId)).thenReturn(Optional.of(connection));
 
         assertThatThrownBy(() -> tokenService.refreshUserToken(userId))
-            .isInstanceOf(IllegalStateException.class)
+            .isInstanceOf(HevyReauthRequiredException.class)
             .hasMessageContaining("Refresh token invalid");
 
         assertThat(connection.getConnectionStatus()).isEqualTo(ConnectionStatus.NEEDS_REAUTH);
         verify(connectionRepository).save(connection);
+        verify(eventPublisher).publishEvent(any(SystemAlertEvent.class));
     }
 }

@@ -18,6 +18,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Arrays;
+import java.util.Locale;
 
 @RestController
 @RequestMapping("/api/v1/auth")
@@ -28,6 +29,7 @@ public class AuthController {
     private final TokenService tokenService;
     private final CookieHelper cookieHelper;
     private final boolean registrationEnabled;
+    private final String dummyPasswordHash;
 
     public AuthController(
         UserRepository userRepository,
@@ -41,6 +43,7 @@ public class AuthController {
         this.tokenService = tokenService;
         this.cookieHelper = cookieHelper;
         this.registrationEnabled = registrationEnabled;
+        this.dummyPasswordHash = passwordEncoder.encode("dummy-timing-defense-secret");
     }
 
     public record RegisterRequest(String email, String displayName, String password) {}
@@ -53,11 +56,12 @@ public class AuthController {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body("Public registration is disabled.");
         }
 
-        if (userRepository.existsByEmail(req.email())) {
+        String normalizedEmail = req.email() != null ? req.email().trim().toLowerCase(Locale.ROOT) : "";
+        if (userRepository.existsByEmail(normalizedEmail)) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).body("Unable to complete registration.");
         }
 
-        var user = new User(req.email(), req.displayName(), passwordEncoder.encode(req.password()), Role.ROLE_USER);
+        var user = new User(normalizedEmail, req.displayName(), passwordEncoder.encode(req.password()), Role.ROLE_USER);
         userRepository.save(user);
 
         var tokens = tokenService.createTokenFamily(user.getId(), user.getEmail(), user.getRole());
@@ -69,9 +73,13 @@ public class AuthController {
 
     @PostMapping("/login")
     public ResponseEntity<?> login(@RequestBody LoginRequest req, HttpServletResponse response) {
-        var user = userRepository.findByEmail(req.email()).orElse(null);
+        String normalizedEmail = req.email() != null ? req.email().trim().toLowerCase(Locale.ROOT) : "";
+        var user = userRepository.findByEmail(normalizedEmail).orElse(null);
 
-        if (user == null || !passwordEncoder.matches(req.password(), user.getPasswordHash())) {
+        String targetHash = (user != null) ? user.getPasswordHash() : dummyPasswordHash;
+        boolean passwordMatches = passwordEncoder.matches(req.password(), targetHash);
+
+        if (user == null || !passwordMatches || !user.isEnabled()) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Invalid email or password");
         }
 

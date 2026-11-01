@@ -8,6 +8,7 @@ import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.util.Base64;
 
@@ -31,7 +32,7 @@ public class AesGcmTokenEncryptor {
 
         Cipher cipher = Cipher.getInstance(ALGORITHM);
         cipher.init(Cipher.ENCRYPT_MODE, secretKey, new GCMParameterSpec(TAG_LENGTH_BIT, iv));
-        byte[] cipherText = cipher.doFinal(plainText.getBytes());
+        byte[] cipherText = cipher.doFinal(plainText.getBytes(StandardCharsets.UTF_8));
 
         // Prepend IV to ciphertext so decryptor knows what IV was used
         ByteBuffer byteBuffer = ByteBuffer.allocate(iv.length + cipherText.length);
@@ -53,6 +54,6 @@ public class AesGcmTokenEncryptor {
         Cipher cipher = Cipher.getInstance(ALGORITHM);
         cipher.init(Cipher.DECRYPT_MODE, secretKey, new GCMParameterSpec(TAG_LENGTH_BIT, iv));
 
-        return new String(cipher.doFinal(cipherText));
+        return new String(cipher.doFinal(cipherText), StandardCharsets.UTF_8);
     }
 }

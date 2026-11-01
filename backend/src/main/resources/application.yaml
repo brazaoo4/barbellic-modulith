@@ -52,3 +52,21 @@ barbellic:
   encryption:
     # 32 random bytes encoded in Base64 (AES-256)
     secret-key: "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
+
+resilience4j:
+  circuitbreaker:
+    instances:
+      hevyApi:
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 30s
+        permitted-number-of-calls-in-half-open-state: 2
+        ignore-exceptions:
+          - com.barbellic.ingestion.internal.service.HevyReauthRequiredException
+  ratelimiter:
+    instances:
+      hevyApi:
+        limit-for-period: 30
+        limit-refresh-period: 1m
+        timeout-duration: 5s

@@ -141,11 +141,13 @@ class HevyConnectionControllerIntegrationTest {
         HevyConnection connection = new HevyConnection(userId, AuthType.OAUTH_CREDENTIALS, ConnectionStatus.CONNECTED, "hevy_u1");
         hevyConnectionRepository.save(connection);
         redisTemplate.opsForValue().set("auth:hevy:token:" + userId, "encrypted_token");
+        redisTemplate.opsForValue().set("auth:hevy:refresh:" + userId, "encrypted_refresh");
 
         mockMvc.perform(delete("/api/v1/connections/hevy").cookie(authCookie))
             .andExpect(status().isNoContent());
 
         assertThat(redisTemplate.hasKey("auth:hevy:token:" + userId)).isFalse();
+        assertThat(redisTemplate.hasKey("auth:hevy:refresh:" + userId)).isFalse();
         HevyConnection updated = hevyConnectionRepository.findByUserId(userId).orElseThrow();
         assertThat(updated.getConnectionStatus()).isEqualTo(ConnectionStatus.DISCONNECTED);
     }

@@ -6,6 +6,10 @@ import com.barbellic.ingestion.internal.domain.AuthType;
 import com.barbellic.ingestion.internal.domain.ConnectionStatus;
 import com.barbellic.ingestion.internal.service.ConnectionService;
 import com.barbellic.ingestion.internal.service.HevySyncService;
+import com.barbellic.ingestion.internal.strategy.CsvImportAuth;
+import com.barbellic.ingestion.internal.strategy.HevyAuthStrategy;
+import com.barbellic.ingestion.internal.strategy.OAuthCredentialAuth;
+import com.barbellic.ingestion.internal.strategy.ProApiKeyAuth;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -45,7 +49,12 @@ public class HevyConnectionController {
         @CurrentUser AuthenticatedUser currentUser,
         @RequestBody LinkHevyRequest request
     ) {
-        connectionService.linkAccount(currentUser.userId(), request);
+        HevyAuthStrategy strategy = switch (request.authType()) {
+            case OAUTH_CREDENTIALS -> new OAuthCredentialAuth(request.email(), request.password());
+            case PRO_API_KEY -> new ProApiKeyAuth(request.apiKey());
+            case CSV_IMPORT -> new CsvImportAuth(null);
+        };
+        connectionService.linkAccount(currentUser.userId(), strategy);
 
         return ResponseEntity.ok(new ConnectionStatusResponse(ConnectionStatus.CONNECTED));
     }
@@ -66,8 +75,6 @@ public class HevyConnectionController {
         HevySyncService.SyncResult result = hevySyncService.syncUserWorkouts(user.userId());
         return ResponseEntity.ok(result);
     }
-
-
 
     @DeleteMapping
     public ResponseEntity<Void> unlinkAccount(

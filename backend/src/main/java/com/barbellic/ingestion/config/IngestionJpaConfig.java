@@ -6,6 +6,9 @@ import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 
 @Configuration
 @EnableJpaRepositories(basePackages = "com.barbellic.ingestion.internal.repository")
-@EntityScan(basePackages = "com.barbellic.ingestion.internal.domain")
+@EntityScan(basePackages = {
+    "com.barbellic.ingestion.internal.domain",
+    "org.springframework.modulith.events.jpa"
+})
 public class IngestionJpaConfig {
 }

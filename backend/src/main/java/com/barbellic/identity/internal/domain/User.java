@@ -92,4 +92,8 @@ public class User {
     public void updateDisplayName(String displayName) {
         this.displayName = displayName;
     }
+
+    public void setEnabled(boolean enabled) {
+        this.enabled = enabled;
+    }
 }

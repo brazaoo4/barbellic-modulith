@@ -1,15 +1,19 @@
 package com.barbellic.ingestion.event;
 
+import org.jspecify.annotations.Nullable;
+import org.springframework.modulith.events.Externalized;
+
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+@Externalized("hevy.workouts.synced::#{#this.userId().toString()}")
 public record WorkoutSyncedEvent(
     UUID userId,
     String hevyWorkoutId,
     String title,
     Instant startTime,
-    Instant endTime,
+    @Nullable Instant endTime,
     List<SetData> sets
 ) {
     public record SetData(

@@ -15,6 +15,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -46,7 +47,7 @@ public class HevySyncService {
 
     public record SyncResult(String status, int workoutsSynced, Instant lastSyncedAt) {}
 
-    @Transactional
+    @Transactional(noRollbackFor = HevyReauthRequiredException.class)
     public SyncResult syncUserWorkouts(UUID userId) {
         HevyConnection connection = connectionRepository.findByUserId(userId)
             .orElseThrow(() -> new IllegalStateException("No Hevy connection found for user"));
@@ -99,7 +100,14 @@ public class HevySyncService {
                     sets
                 );
 
+                String syncHashKey = "sync:hash:" + userId + ":" + workout.id();
+                String payloadSignature = workout.id() + ":" + workout.startTime() + ":" + sets.size();
+                String previousSignature = redisTemplate.opsForValue().get(syncHashKey);
+                if (payloadSignature.equals(previousSignature)) {
+                    continue; // Already synced this exact workout state
+                }
                 eventPublisher.publishEvent(event);
+                redisTemplate.opsForValue().set(syncHashKey, payloadSignature, Duration.ofDays(90));
                 count++;
             }
         }

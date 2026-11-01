@@ -5,6 +5,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.util.List;
 
+@JsonIgnoreProperties(ignoreUnknown = true)
 public record HevyWebWorkoutsResponse(
     List<HevyWebWorkout> workouts
 ) {
@@ -28,9 +29,10 @@ public record HevyWebWorkoutsResponse(
         List<HevyWebSet> sets
     ) {}
 
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public record HevyWebSet(
         int index,
-        @JsonProperty("wheight_kg") Double weightKg,
+        @JsonProperty("weight_kg") Double weightKg,
         Integer reps,
         Double rpe
     ) {}

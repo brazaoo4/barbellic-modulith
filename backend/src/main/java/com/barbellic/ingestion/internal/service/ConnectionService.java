@@ -1,17 +1,18 @@
 package com.barbellic.ingestion.internal.service;
 
-import com.barbellic.ingestion.internal.controller.HevyConnectionController;
 import com.barbellic.ingestion.internal.domain.AuthType;
 import com.barbellic.ingestion.internal.domain.ConnectionStatus;
 import com.barbellic.ingestion.internal.domain.HevyConnection;
 import com.barbellic.ingestion.internal.provider.HevyTokens;
 import com.barbellic.ingestion.internal.provider.PlaywrightRecaptchaProvider;
 import com.barbellic.ingestion.internal.repository.HevyConnectionRepository;
-import com.barbellic.ingestion.internal.security.AesGcmTokenEncryptor;
+import com.barbellic.ingestion.internal.strategy.CsvImportAuth;
+import com.barbellic.ingestion.internal.strategy.HevyAuthStrategy;
+import com.barbellic.ingestion.internal.strategy.OAuthCredentialAuth;
+import com.barbellic.ingestion.internal.strategy.ProApiKeyAuth;
 import jakarta.transaction.Transactional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
 import java.util.UUID;
@@ -25,51 +26,57 @@ public class ConnectionService {
     private final HevyTokenService hevyTokenService;
     private final HevyConnectionRepository hevyConnectionRepository;
     private final PlaywrightRecaptchaProvider playwrightRecaptchaProvider;
-    private final StringRedisTemplate stringRedisTemplate;
 
     public ConnectionService(
         HevySyncService hevySyncService,
         HevyTokenService hevyTokenService,
         HevyConnectionRepository hevyConnectionRepository,
-        PlaywrightRecaptchaProvider playwrightRecaptchaProvider,
-        StringRedisTemplate stringRedisTemplate
+        PlaywrightRecaptchaProvider playwrightRecaptchaProvider
     ) {
         this.hevySyncService = hevySyncService;
         this.hevyTokenService = hevyTokenService;
         this.hevyConnectionRepository = hevyConnectionRepository;
         this.playwrightRecaptchaProvider = playwrightRecaptchaProvider;
-        this.stringRedisTemplate = stringRedisTemplate;
     }
 
-    public void linkAccount(UUID userId, HevyConnectionController.LinkHevyRequest linkHevyRequest) {
+    public void linkAccount(UUID userId, HevyAuthStrategy strategy) {
         if (hevyConnectionRepository.existsByUserId(userId) && hevyConnectionRepository.findByUserId(userId).get().getConnectionStatus() == ConnectionStatus.CONNECTED) {
             throw new IllegalStateException("Cannot link account with userId " + userId);
         }
-        HevyTokens tokens = null;
-        switch (linkHevyRequest.authType()) {
-            case OAUTH_CREDENTIALS -> {
-                tokens = playwrightRecaptchaProvider.login(linkHevyRequest.email(), linkHevyRequest.password());
-            }
-            case PRO_API_KEY, CSV_IMPORT -> {
-                tokens = new HevyTokens(linkHevyRequest.apiKey(), null, null);
-            }
-        }
-        if (linkHevyRequest.authType() != AuthType.CSV_IMPORT) {
+
+        HevyTokens tokens = switch (strategy) {
+            case OAuthCredentialAuth(var email, var password) ->
+                playwrightRecaptchaProvider.login(email, password);
+            case ProApiKeyAuth(var apiKey) ->
+                new HevyTokens(apiKey, null, null);
+            case CsvImportAuth _ ->
+                new HevyTokens(null, null, null);
+        };
+
+        AuthType authType = switch (strategy) {
+            case OAuthCredentialAuth _ -> AuthType.OAUTH_CREDENTIALS;
+            case ProApiKeyAuth _ -> AuthType.PRO_API_KEY;
+            case CsvImportAuth _ -> AuthType.CSV_IMPORT;
+        };
+
+        if (authType != AuthType.CSV_IMPORT && tokens.accessToken() != null) {
             hevyTokenService.storeTokens(userId, tokens.accessToken(), tokens.refreshToken());
         }
+
         final String hevyUserId = tokens.hevyUserId();
         HevyConnection connection = hevyConnectionRepository
             .findByUserId(userId)
             .orElseGet(() -> new HevyConnection(
                 userId,
-                linkHevyRequest.authType(),
+                authType,
                 ConnectionStatus.CONNECTED,
                 hevyUserId)
             );
         connection.setConnectionStatus(ConnectionStatus.CONNECTED);
-        connection.setAuthType(linkHevyRequest.authType());
+        connection.setAuthType(authType);
         connection.setHevyUserId(hevyUserId);
         hevyConnectionRepository.save(connection);
+
         try {
             hevySyncService.syncUserWorkouts(userId);
         } catch (Exception e) {
@@ -83,13 +90,12 @@ public class ConnectionService {
             .orElse(ConnectionStatus.DISCONNECTED);
     }
 
-
     public void unlink(UUID userId) {
-        stringRedisTemplate.delete("auth:hevy:token:" + userId);
+        hevyTokenService.deleteTokens(userId);
         hevyConnectionRepository.findByUserId(userId).ifPresent(hevyConnection -> {
             hevyConnection.setConnectionStatus(ConnectionStatus.DISCONNECTED);
+            hevyConnection.setErrorMessage(null);
             hevyConnectionRepository.save(hevyConnection);
         });
     }
-
 }

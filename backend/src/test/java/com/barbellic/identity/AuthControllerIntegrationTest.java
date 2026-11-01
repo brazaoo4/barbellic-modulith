@@ -124,6 +124,35 @@ class AuthControllerIntegrationTest {
     }
 
     @Test
+    @DisplayName("POST /login: disabled user cannot log in and returns 401 Unauthorized")
+    void login_disabledUser_shouldReturnUnauthorized() throws Exception {
+        registerTestUser("disabled_athlete@barbellic.io", "Password123!");
+        User user = userRepository.findByEmail("disabled_athlete@barbellic.io").orElseThrow();
+        user.setEnabled(false);
+        userRepository.save(user);
+
+        var loginReq = new AuthController.LoginRequest("disabled_athlete@barbellic.io", "Password123!");
+        mockMvc.perform(post("/api/v1/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(loginReq)))
+            .andExpect(status().isUnauthorized())
+            .andExpect(cookie().doesNotExist(CookieHelper.ACCESS_COOKIE));
+    }
+
+    @Test
+    @DisplayName("POST /login: email is case-insensitive")
+    void login_caseInsensitiveEmail_shouldSucceed() throws Exception {
+        registerTestUser("mixedcase_athlete@barbellic.io", "Password123!");
+
+        var loginReq = new AuthController.LoginRequest("MixedCase_Athlete@Barbellic.io", "Password123!");
+        mockMvc.perform(post("/api/v1/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(loginReq)))
+            .andExpect(status().isOk())
+            .andExpect(cookie().exists(CookieHelper.ACCESS_COOKIE));
+    }
+
+    @Test
     @DisplayName("POST /refresh: valid refresh cookie successfully rotates access and refresh tokens")
     void refresh_withValidToken_shouldRotateTokens() throws Exception {
         Cookie initialRefreshCookie = registerTestUserAndGetCookie("athlete@barbellic.io", "Password123!", CookieHelper.REFRESH_COOKIE);

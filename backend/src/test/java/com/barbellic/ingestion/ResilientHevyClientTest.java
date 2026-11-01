@@ -141,4 +141,39 @@ class ResilientHevyClientTest {
         assertThat(response).isEqualTo(expectedResponse);
         verify(hevyApiClient).getWorkoutsPro(proKey, "2026-10-20T00:00:00Z", 1, 20);
     }
+
+    @Test
+    @DisplayName("Jackson deserialization: ensures weight_kg is correctly parsed into HevyWebWorkoutsResponse")
+    void jacksonDeserialization_shouldParseWeightKgCorrectly() throws Exception {
+        String json = """
+            {
+              "workouts": [
+                {
+                  "id": "w_test",
+                  "name": "Leg Day",
+                  "start_time": 1793309560,
+                  "exercises": [
+                    {
+                      "id": "ex_1",
+                      "title": "Squat",
+                      "sets": [
+                        {
+                          "index": 0,
+                          "weight_kg": 120.5,
+                          "reps": 5,
+                          "rpe": 9.0
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+            """;
+        var mapper = new tools.jackson.databind.ObjectMapper();
+        var response = mapper.readValue(json, HevyWebWorkoutsResponse.class);
+        assertThat(response.workouts()).hasSize(1);
+        var set = response.workouts().getFirst().exercises().getFirst().sets().getFirst();
+        assertThat(set.weightKg()).isEqualTo(120.5);
+    }
 }
