@@ -62,4 +62,14 @@ class AesGcmTokenEncryptorTest {
         assertThatThrownBy(() -> encryptor.decrypt(tampered))
             .isInstanceOf(Exception.class);
     }
+
+    @Test
+    @DisplayName("Constructor: rejects Base64 keys that do not decode to 32 bytes")
+    void constructor_invalidKeyLength_shouldThrow() {
+        String shortKey = Base64.getEncoder().encodeToString(new byte[16]);
+
+        assertThatThrownBy(() -> new AesGcmTokenEncryptor(shortKey))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("32 bytes");
+    }
 }

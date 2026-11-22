@@ -10,15 +10,14 @@ import com.barbellic.ingestion.internal.strategy.CsvImportAuth;
 import com.barbellic.ingestion.internal.strategy.HevyAuthStrategy;
 import com.barbellic.ingestion.internal.strategy.OAuthCredentialAuth;
 import com.barbellic.ingestion.internal.strategy.ProApiKeyAuth;
-import jakarta.transaction.Transactional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.UUID;
 
 @Service
-@Transactional
 public class ConnectionService {
     private static final Logger log = LoggerFactory.getLogger(ConnectionService.class);
 
@@ -84,12 +83,14 @@ public class ConnectionService {
         }
     }
 
+    @Transactional(readOnly = true)
     public ConnectionStatus getStatus(UUID userId) {
         return hevyConnectionRepository.findByUserId(userId)
             .map(HevyConnection::getConnectionStatus)
             .orElse(ConnectionStatus.DISCONNECTED);
     }
 
+    @Transactional
     public void unlink(UUID userId) {
         hevyTokenService.deleteTokens(userId);
         hevyConnectionRepository.findByUserId(userId).ifPresent(hevyConnection -> {

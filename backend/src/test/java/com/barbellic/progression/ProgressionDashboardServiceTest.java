@@ -1,0 +1,225 @@
+package com.barbellic.progression;
+
+import com.barbellic.identity.AuthenticatedUser;
+import com.barbellic.identity.Role;
+import com.barbellic.ingestion.event.SetType;
+import com.barbellic.progression.event.AcwrZone;
+import com.barbellic.progression.event.TrendStatus;
+import com.barbellic.progression.internal.controller.ProgressionController;
+import com.barbellic.progression.internal.domain.*;
+import com.barbellic.progression.internal.domain.math.AcwrResult;
+import com.barbellic.progression.internal.dto.DashboardResponse;
+import com.barbellic.progression.internal.repository.*;
+import com.barbellic.progression.internal.service.ProgressionAnalyzer;
+import com.barbellic.progression.internal.service.ProgressionDashboardService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.http.HttpStatus;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.web.server.ResponseStatusException;
+import tools.jackson.databind.ObjectMapper;
+
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+class ProgressionDashboardServiceTest {
+
+    @Mock
+    private WorkoutRepository workoutRepository;
+
+    @Mock
+    private WorkoutSetRepository workoutSetRepository;
+
+    @Mock
+    private ExerciseTemplateRepository templateRepository;
+
+    @Mock
+    private ExerciseProgressionStateRepository stateRepository;
+
+    @Mock
+    private WorkoutAnomalyOverrideRepository overrideRepository;
+
+    @Mock
+    private ProgressionAnalyzer progressionAnalyzer;
+
+    @Mock
+    private StringRedisTemplate redisTemplate;
+
+    @Mock
+    private ValueOperations<String, String> valueOperations;
+
+    private final ObjectMapper objectMapper = new ObjectMapper();
+    private ProgressionDashboardService dashboardService;
+    private ProgressionController controller;
+
+    private final UUID userA = UUID.randomUUID();
+    private final UUID userB = UUID.randomUUID();
+
+    @BeforeEach
+    void setUp() {
+        dashboardService = new ProgressionDashboardService(
+            workoutRepository,
+            workoutSetRepository,
+            templateRepository,
+            stateRepository,
+            overrideRepository,
+            progressionAnalyzer,
+            redisTemplate,
+            objectMapper
+        );
+        controller = new ProgressionController(dashboardService);
+    }
+
+    @Test
+    @DisplayName("getDashboard: returns deserialized Redis payload on cache hit without hitting repositories")
+    void getDashboard_cacheHit_shouldReturnCachedResponse() {
+        var cached = new DashboardResponse(
+            12000.0,
+            4,
+            new AcwrResult(3000.0, 3000.0, 1.0, AcwrZone.SWEET_SPOT),
+            List.of(),
+            List.of()
+        );
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get("cache:dashboard:" + userA)).thenReturn(objectMapper.writeValueAsString(cached));
+
+        var principal = new AuthenticatedUser(userA, "a@barbellic.io", Role.ROLE_USER);
+        var response = controller.getDashboard(principal);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().totalVolumeLast30DaysKg()).isEqualTo(12000.0);
+        assertThat(response.getBody().acwr().zone()).isEqualTo(AcwrZone.SWEET_SPOT);
+        verifyNoInteractions(workoutRepository, stateRepository, templateRepository);
+    }
+
+    @Test
+    @DisplayName("getDashboard: queries repositories on cache miss and stores response in Redis with 5m TTL")
+    void getDashboard_cacheMiss_shouldQueryAndCacheResult() {
+        UUID exerciseId = UUID.randomUUID();
+        UUID workoutId = UUID.randomUUID();
+
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get("cache:dashboard:" + userA)).thenReturn(null);
+
+        Workout workout = new Workout(userA, "w_1", "Pull Day", Instant.parse("2026-11-20T10:00:00Z"), null);
+        ReflectionTestUtils.setField(workout, "id", workoutId);
+        workout.setTotalVolumeKg(new BigDecimal("5000.00"));
+        workout.getSets().add(new WorkoutSet(workout, exerciseId, 0, 0, SetType.NORMAL, new BigDecimal("100.00"), 5, null, null, null, new BigDecimal("112.50"), false));
+
+        when(workoutRepository.findByUserIdAndStartedAtGreaterThanEqualOrderByStartedAtDesc(eq(userA), any()))
+            .thenReturn(List.of(workout));
+
+        var state = new ExerciseProgressionState(
+            new ExerciseProgressionStateId(userA, exerciseId),
+            new BigDecimal("112.50"),
+            TrendStatus.GAINING,
+            new BigDecimal("102.50")
+        );
+        ReflectionTestUtils.setField(state, "updatedAt", Instant.parse("2026-11-20T11:00:00Z"));
+        when(stateRepository.findByIdUserId(userA)).thenReturn(List.of(state));
+
+        var template = new ExerciseTemplate(userA, "tpl_row", "tpl_row", "Barbell Row");
+        ReflectionTestUtils.setField(template, "id", exerciseId);
+        when(templateRepository.findAllById(List.of(exerciseId))).thenReturn(List.of(template));
+        when(progressionAnalyzer.computeAcwr(userA))
+            .thenReturn(new AcwrResult(5000.0, 4000.0, 1.25, AcwrZone.SWEET_SPOT));
+
+        DashboardResponse result = dashboardService.getDashboard(userA);
+
+        assertThat(result.totalVolumeLast30DaysKg()).isEqualTo(5000.0);
+        assertThat(result.workoutsCompletedLast30Days()).isEqualTo(1);
+        assertThat(result.trackedExercises()).singleElement().satisfies(ex -> {
+            assertThat(ex.exerciseTitle()).isEqualTo("Barbell Row");
+            assertThat(ex.bestE1rmKg()).isEqualTo(112.5);
+        });
+        assertThat(result.recentWorkouts()).singleElement().satisfies(w -> {
+            assertThat(w.title()).isEqualTo("Pull Day");
+            assertThat(w.totalSets()).isEqualTo(1);
+            assertThat(w.hasAnomalies()).isFalse();
+        });
+        verify(valueOperations).set(eq("cache:dashboard:" + userA), any(String.class), eq(Duration.ofMinutes(5)));
+    }
+
+    @Test
+    @DisplayName("toggleSetAnomaly: updates flag, persists CONFIRMED_REAL override, recomputes progression, and evicts cache")
+    void toggleSetAnomaly_ownedSet_shouldPersistOverrideAndEvictCache() {
+        UUID setId = UUID.randomUUID();
+        UUID exerciseId = UUID.randomUUID();
+        Workout workout = new Workout(userA, "w_99", "Leg Day", Instant.parse("2026-11-21T10:00:00Z"), null);
+        WorkoutSet set = new WorkoutSet(
+            workout, exerciseId, 0, 0, SetType.NORMAL,
+            new BigDecimal("140.00"), 5, null, null, null, new BigDecimal("157.50"), true
+        );
+        WorkoutSet siblingWorkingSet = new WorkoutSet(
+            workout, exerciseId, 0, 1, SetType.NORMAL,
+            new BigDecimal("130.00"), 5, null, null, null, new BigDecimal("146.25"), true
+        );
+        WorkoutSet warmupSet = new WorkoutSet(
+            workout, exerciseId, 0, 2, SetType.WARMUP,
+            new BigDecimal("60.00"), 5, null, null, null, null, false
+        );
+        workout.getSets().addAll(List.of(set, siblingWorkingSet, warmupSet));
+        ReflectionTestUtils.setField(set, "id", setId);
+
+        ExerciseTemplate template = new ExerciseTemplate(userA, "tpl_squat", "tpl_squat", "Squat");
+        ReflectionTestUtils.setField(template, "id", exerciseId);
+
+        when(workoutSetRepository.findByIdAndWorkoutUserId(setId, userA)).thenReturn(Optional.of(set));
+        when(templateRepository.findById(exerciseId)).thenReturn(Optional.of(template));
+        when(overrideRepository.findById(new WorkoutAnomalyOverrideId(userA, "w_99", "tpl_squat")))
+            .thenReturn(Optional.empty());
+
+        var principal = new AuthenticatedUser(userA, "a@barbellic.io", Role.ROLE_USER);
+        var response = controller.toggleSetAnomaly(principal, setId, new ProgressionController.ToggleAnomalyRequest(false));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+        assertThat(set.isAnomaly()).isFalse();
+        assertThat(siblingWorkingSet.isAnomaly()).isFalse();
+        assertThat(warmupSet.isAnomaly()).isFalse();
+        verify(workoutSetRepository).saveAndFlush(set);
+
+        ArgumentCaptor<WorkoutAnomalyOverride> overrideCaptor = ArgumentCaptor.forClass(WorkoutAnomalyOverride.class);
+        verify(overrideRepository).save(overrideCaptor.capture());
+        assertThat(overrideCaptor.getValue().getResolution()).isEqualTo(AnomalyResolution.CONFIRMED_REAL);
+
+        verify(progressionAnalyzer).recomputeExercise(userA, exerciseId, "Squat", null);
+        verify(redisTemplate).delete("cache:dashboard:" + userA);
+    }
+
+    @Test
+    @DisplayName("toggleSetAnomaly: cross-tenant access returns 404 Not Found without leaking existence")
+    void toggleSetAnomaly_otherUsersSet_shouldReturn404() {
+        UUID userASetId = UUID.randomUUID();
+        when(workoutSetRepository.findByIdAndWorkoutUserId(userASetId, userB)).thenReturn(Optional.empty());
+
+        var principalB = new AuthenticatedUser(userB, "b@barbellic.io", Role.ROLE_USER);
+
+        assertThatThrownBy(() -> controller.toggleSetAnomaly(
+            principalB,
+            userASetId,
+            new ProgressionController.ToggleAnomalyRequest(false)
+        ))
+            .isInstanceOf(ResponseStatusException.class)
+            .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND));
+
+        verifyNoInteractions(overrideRepository, progressionAnalyzer, redisTemplate);
+    }
+}

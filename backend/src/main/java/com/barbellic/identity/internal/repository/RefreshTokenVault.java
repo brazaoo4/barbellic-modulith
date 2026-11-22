@@ -64,9 +64,12 @@ public class RefreshTokenVault {
         );
     }
 
-    public void markUsed(String rawToken) {
+    public boolean markUsed(String rawToken) {
         String tokenHash = hashToken(rawToken);
-        redis.opsForHash().put("auth:token:" + tokenHash, "used", "true");
+        String tokenKey = "auth:token:" + tokenHash;
+        Boolean claimed = redis.opsForHash().putIfAbsent(tokenKey, "used_claim", "1");
+        redis.opsForHash().put(tokenKey, "used", "true");
+        return Boolean.TRUE.equals(claimed);
     }
 
     public void revokeFamily(UUID familyId) {

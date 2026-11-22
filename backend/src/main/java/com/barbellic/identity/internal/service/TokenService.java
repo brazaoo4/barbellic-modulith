@@ -43,7 +43,7 @@ public class TokenService {
             throw new SecurityException("Invalid refresh token");
         }
 
-        if (state.used()) {
+        if (state.used() || !tokenVault.markUsed(oldRefreshToken)) {
             tokenVault.revokeFamily(state.familyId());
             throw new SecurityException("Replay attack detected. Token family invalidated.");
         }
@@ -53,8 +53,6 @@ public class TokenService {
             tokenVault.revokeFamily(state.familyId());
             throw new SecurityException("User account is inactive or no longer exists.");
         }
-
-        tokenVault.markUsed(oldRefreshToken);
 
         String newAccessToken = generateAccessToken(user.getId(), user.getEmail(), user.getRole());
         String newRefreshToken = generateOpaqueToken();

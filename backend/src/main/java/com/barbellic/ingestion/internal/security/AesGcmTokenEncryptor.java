@@ -23,6 +23,9 @@ public class AesGcmTokenEncryptor {
 
     public AesGcmTokenEncryptor(@Value("${barbellic.encryption.secret-key}") String base64Key) {
         byte[] decoded = Base64.getDecoder().decode(base64Key);
+        if (decoded.length != 32) {
+            throw new IllegalArgumentException("AES-256 secret key must be 32 bytes");
+        }
         secretKey = new SecretKeySpec(decoded, "AES");
     }
 

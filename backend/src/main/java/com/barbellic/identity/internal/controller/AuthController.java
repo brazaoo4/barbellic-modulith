@@ -57,7 +57,10 @@ public class AuthController {
         }
 
         String normalizedEmail = req.email() != null ? req.email().trim().toLowerCase(Locale.ROOT) : "";
-        if (userRepository.existsByEmail(normalizedEmail)) {
+        if (normalizedEmail.isBlank()
+            || req.displayName() == null || req.displayName().isBlank()
+            || req.password() == null || req.password().isBlank()
+            || userRepository.existsByEmail(normalizedEmail)) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).body("Unable to complete registration.");
         }
 
@@ -77,9 +80,10 @@ public class AuthController {
         var user = userRepository.findByEmail(normalizedEmail).orElse(null);
 
         String targetHash = (user != null) ? user.getPasswordHash() : dummyPasswordHash;
-        boolean passwordMatches = passwordEncoder.matches(req.password(), targetHash);
+        String rawPassword = req.password() != null ? req.password() : "";
+        boolean passwordMatches = passwordEncoder.matches(rawPassword, targetHash);
 
-        if (user == null || !passwordMatches || !user.isEnabled()) {
+        if (req.password() == null || user == null || !passwordMatches || !user.isEnabled()) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Invalid email or password");
         }
 
