@@ -22,8 +22,12 @@ spring:
   # MongoDB (coach)
   mongodb:
     uri: ${MONGO_URI:mongodb://barbellic:barbellic_password@localhost:27017/barbellic_coach?authSource=admin}
+    representation:
+      uuid: standard
 
   data:
+    mongodb:
+      auto-index-creation: true
     # Redis (ingestion tokens & caching)
     redis:
       repositories:
@@ -57,6 +61,26 @@ barbellic:
   encryption:
     # 32 random bytes encoded in Base64 (AES-256)
     secret-key: "${BARBELLIC_ENCRYPTION_KEY:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}"
+  coach:
+    provider: ${BARBELLIC_AI_PROVIDER:PROMPT_PACK_ONLY}
+    model: ${BARBELLIC_AI_MODEL:}
+    api-key: ${BARBELLIC_AI_API_KEY:}
+    read-timeout-seconds: 45
+    max-retries: 2
+    max-response-tokens: 700
+    temperature: 0.3
+    gemini:
+      base-url: https://generativelanguage.googleapis.com/v1beta/openai/
+      default-model: ${GEMINI_DEFAULT_MODEL:gemini-3.5-flash-lite}
+    ollama:
+      base-url: ${OLLAMA_BASE_URL:http://localhost:11434/v1}
+      default-model: ${OLLAMA_DEFAULT_MODEL:llama3.2}
+    groq:
+      base-url: https://api.groq.com/openai/v1
+      default-model: llama-3.3-70b-versatile
+    openai:
+      base-url: https://api.openai.com/v1
+      default-model: gpt-4o-mini
 
 resilience4j:
   circuitbreaker:
@@ -69,6 +93,14 @@ resilience4j:
         permitted-number-of-calls-in-half-open-state: 2
         ignore-exceptions:
           - com.barbellic.ingestion.internal.service.HevyReauthRequiredException
+      llmApi:
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 60s
+        permitted-number-of-calls-in-half-open-state: 2
+        ignore-exceptions:
+          - com.barbellic.coach.internal.llm.LlmClientConfigurationException
   ratelimiter:
     instances:
       hevyApi:
