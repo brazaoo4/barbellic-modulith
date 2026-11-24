@@ -81,6 +81,17 @@ barbellic:
     openai:
       base-url: https://api.openai.com/v1
       default-model: gpt-4o-mini
+  channels:
+    bot-token: ${BARBELLIC_NOTIFICATION_BOT_TOKEN:}
+    bot-username: ${BARBELLIC_NOTIFICATION_BOT_USERNAME:}
+    webhook-secret: ${BARBELLIC_NOTIFICATION_WEBHOOK_SECRET:}
+    max-window-messages: 5
+    telegram:
+      api-base-url: ${TELEGRAM_API_BASE_URL:https://api.telegram.org}
+      enabled: ${TELEGRAM_ENABLED:false}
+    discord:
+      enabled: ${DISCORD_ENABLED:false}
+
 
 resilience4j:
   circuitbreaker:
