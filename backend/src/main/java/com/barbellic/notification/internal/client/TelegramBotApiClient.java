@@ -2,19 +2,18 @@ package com.barbellic.notification.internal.client;
 
 import com.barbellic.notification.internal.adapter.InlineKeyboardMarkup;
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import org.jspecify.annotations.Nullable;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.service.annotation.HttpExchange;
 import org.springframework.web.service.annotation.PostExchange;
 
-import java.util.List;
-
 @HttpExchange
 public interface TelegramBotApiClient {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     record SendMessageRequest(
-        String chatId,
+        @JsonProperty("chat_id") String chatId,
         String text,
         @Nullable String parse_mode,
         @Nullable InlineKeyboardMarkup reply_markup
