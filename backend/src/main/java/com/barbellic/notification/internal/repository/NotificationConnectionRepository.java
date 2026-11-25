@@ -18,4 +18,6 @@ public interface NotificationConnectionRepository extends JpaRepository<Notifica
 
     Optional<NotificationConnection> findByChannelTypeAndExternalIdentifier(
         ChannelType channelType, String externalIdentifier);
+
+    void deleteByUserIdAndChannelType(UUID userId, ChannelType channel);
 }
