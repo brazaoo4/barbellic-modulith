@@ -1,4 +1,4 @@
-package com.barbellic.ingestion.config;
+package com.barbellic.ingestion.internal.config;
 
 import com.barbellic.ingestion.internal.client.HevyApiClient;
 import org.springframework.context.annotation.Bean;

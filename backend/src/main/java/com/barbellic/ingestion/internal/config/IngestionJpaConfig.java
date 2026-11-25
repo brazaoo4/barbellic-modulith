@@ -1,4 +1,4 @@
-package com.barbellic.ingestion.config;
+package com.barbellic.ingestion.internal.config;
 
 import org.springframework.boot.persistence.autoconfigure.EntityScan;
 import org.springframework.context.annotation.Configuration;
