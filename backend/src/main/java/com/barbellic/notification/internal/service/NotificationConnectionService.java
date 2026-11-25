@@ -95,6 +95,9 @@ public class NotificationConnectionService {
 
     @Transactional
     public void configureDiscordWebhook(UUID userId, String webhookUrl) {
+        if (webhookUrl == null || webhookUrl.isBlank()) {
+            throw new IllegalArgumentException("Invalid Discord webhook URL");
+        }
         String trimmed = webhookUrl.trim();
         if (!DISCORD_WEBHOOK_PATTERN.matcher(trimmed).matches()) {
             throw new IllegalArgumentException("Invalid Discord webhook URL");
