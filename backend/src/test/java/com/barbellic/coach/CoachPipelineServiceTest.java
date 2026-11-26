@@ -18,6 +18,8 @@ import com.barbellic.progression.event.AcwrZone;
 import com.barbellic.progression.event.TrendStatus;
 import com.barbellic.progression.event.WorkoutAnalyzedEvent;
 import com.barbellic.shared.event.ReplyChannel;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -78,11 +80,14 @@ class CoachPipelineServiceTest {
         );
     }
 
+    private final Instant workoutStartedAt = Instant.parse("2026-11-22T10:30:00Z");
+
     private WorkoutAnalyzedEvent sampleEvent() {
         return new WorkoutAnalyzedEvent(
             userA,
             workoutId,
             "hevy_w_1",
+            workoutStartedAt,
             9200.0,
             AcwrZone.SWEET_SPOT,
             1.08,
@@ -100,13 +105,13 @@ class CoachPipelineServiceTest {
     void process_promptPackOnly_savesReportAndPublishesEvent() {
         when(reportRepository.findByUserIdAndWorkoutId(userA, workoutId)).thenReturn(Optional.empty());
         when(contextService.getRecentContext(eq(userA), anyInt())).thenReturn(List.of());
-        when(reportRepository.findByUserIdAndGeneratedAtGreaterThanEqualOrderByGeneratedAtDesc(eq(userA), any()))
+        when(reportRepository.findReportsForVolumeWindow(eq(userA), any(), eq(workoutStartedAt)))
             .thenReturn(List.of());
         when(settingsService.resolveActiveConfig()).thenReturn(Optional.empty());
         when(reportRepository.save(any())).thenAnswer(inv -> {
             AiCoachingReportDocument d = inv.getArgument(0);
             return AiCoachingReportDocument.createOrReplace(
-                "mongo_id_1", d.userId(), d.workoutId(), d.hevyWorkoutId(),
+                "mongo_id_1", d.userId(), d.workoutId(), d.hevyWorkoutId(), d.workoutStartedAt(),
                 d.modelProvider(), d.fallbackUsed(), d.fallbackReason(),
                 d.analysisMarkdown(), d.portablePromptPackMarkdown(),
                 d.estimatedPromptTokens(), d.metricsSnapshot(), d.generatedAt()
@@ -116,6 +121,7 @@ class CoachPipelineServiceTest {
         AiCoachingReportDocument result = pipelineService.processWorkoutAnalyzed(sampleEvent());
 
         assertThat(result.modelProvider()).isEqualTo(AiProviderType.PROMPT_PACK_ONLY);
+        assertThat(result.workoutStartedAt()).isEqualTo(workoutStartedAt);
         assertThat(result.analysisMarkdown()).isNull();
         assertThat(result.fallbackUsed()).isFalse();
         assertThat(result.estimatedPromptTokens()).isLessThan(1_500);
@@ -135,7 +141,7 @@ class CoachPipelineServiceTest {
     void process_llmFailure_fallsBackWithoutThrowingPoisonPill() {
         when(reportRepository.findByUserIdAndWorkoutId(userA, workoutId)).thenReturn(Optional.empty());
         when(contextService.getRecentContext(eq(userA), anyInt())).thenReturn(List.of());
-        when(reportRepository.findByUserIdAndGeneratedAtGreaterThanEqualOrderByGeneratedAtDesc(eq(userA), any()))
+        when(reportRepository.findReportsForVolumeWindow(eq(userA), any(), eq(workoutStartedAt)))
             .thenReturn(List.of());
         when(settingsService.resolveActiveConfig()).thenReturn(Optional.of(
             new ActiveLlmConfig(AiProviderType.GROQ, "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", "gsk")
@@ -154,17 +160,39 @@ class CoachPipelineServiceTest {
     }
 
     @Test
+    @DisplayName("processWorkoutAnalyzed: open llmApi circuit breaker degrades cleanly to PROMPT_PACK_ONLY")
+    void process_openCircuitBreaker_fallsBackWithoutThrowingToDlt() {
+        when(reportRepository.findByUserIdAndWorkoutId(userA, workoutId)).thenReturn(Optional.empty());
+        when(contextService.getRecentContext(eq(userA), anyInt())).thenReturn(List.of());
+        when(reportRepository.findReportsForVolumeWindow(eq(userA), any(), eq(workoutStartedAt)))
+            .thenReturn(List.of());
+        when(settingsService.resolveActiveConfig()).thenReturn(Optional.of(
+            new ActiveLlmConfig(AiProviderType.GEMINI, "https://generativelanguage.googleapis.com/v1beta/openai/", "gemini-3.5-flash-lite", "key")
+        ));
+        when(llmProviderPort.generateCoachingAnalysis(any(), any(), any()))
+            .thenThrow(CallNotPermittedException.createCallNotPermittedException(CircuitBreaker.ofDefaults("llmApi")));
+        when(reportRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        AiCoachingReportDocument result = pipelineService.processWorkoutAnalyzed(sampleEvent());
+
+        assertThat(result.modelProvider()).isEqualTo(AiProviderType.PROMPT_PACK_ONLY);
+        assertThat(result.fallbackUsed()).isTrue();
+        assertThat(result.fallbackReason()).isEqualTo("LLM circuit breaker is open");
+        verify(coachEventPublisher).publishReportReady(any());
+    }
+
+    @Test
     @DisplayName("processWorkoutAnalyzed: replay preserves existing MongoDB id for idempotent upsert")
     void process_replay_preservesExistingDocumentId() {
         var existing = AiCoachingReportDocument.createOrReplace(
-            "existing_mongo_id", userA, workoutId, "hevy_w_1",
+            "existing_mongo_id", userA, workoutId, "hevy_w_1", workoutStartedAt,
             AiProviderType.PROMPT_PACK_ONLY, false, null, null, "old prompt", 120,
             AiCoachingReportDocument.WorkoutMetricsSnapshot.fromEvent(sampleEvent()),
             fixedNow.minusSeconds(300)
         );
         when(reportRepository.findByUserIdAndWorkoutId(userA, workoutId)).thenReturn(Optional.of(existing));
         when(contextService.getRecentContext(eq(userA), anyInt())).thenReturn(List.of());
-        when(reportRepository.findByUserIdAndGeneratedAtGreaterThanEqualOrderByGeneratedAtDesc(eq(userA), any()))
+        when(reportRepository.findReportsForVolumeWindow(eq(userA), any(), eq(workoutStartedAt)))
             .thenReturn(List.of(existing));
         when(settingsService.resolveActiveConfig()).thenReturn(Optional.of(
             new ActiveLlmConfig(AiProviderType.OLLAMA, "http://localhost:11434/v1", "llama3.2", null)
@@ -180,10 +208,11 @@ class CoachPipelineServiceTest {
     }
 
     @Test
-    @DisplayName("getPromptPack: regenerates prompt pack when athlete records a newer note after analysis")
+    @DisplayName("getPromptPack: regenerates prompt pack when athlete records a newer note while preserving workoutStartedAt anchor")
     void getPromptPack_newerNoteExists_regeneratesMarkdown() {
+        Instant historicalWorkoutTime = Instant.parse("2026-11-08T10:00:00Z");
         var olderReport = AiCoachingReportDocument.createOrReplace(
-            "rep_1", userA, workoutId, "hevy_w_1",
+            "rep_1", userA, workoutId, "hevy_w_1", historicalWorkoutTime,
             AiProviderType.PROMPT_PACK_ONLY, false, null, null, "stale prompt", 50,
             AiCoachingReportDocument.WorkoutMetricsSnapshot.fromEvent(sampleEvent()),
             fixedNow.minusSeconds(600)
@@ -196,13 +225,14 @@ class CoachPipelineServiceTest {
 
         when(reportRepository.findByUserIdAndWorkoutId(userA, workoutId)).thenReturn(Optional.of(olderReport));
         when(contextService.getRecentContext(eq(userA), anyInt())).thenReturn(List.of(newerNote));
-        when(reportRepository.findByUserIdAndGeneratedAtGreaterThanEqualOrderByGeneratedAtDesc(eq(userA), any()))
+        when(reportRepository.findReportsForVolumeWindow(eq(userA), any(), eq(historicalWorkoutTime)))
             .thenReturn(List.of(olderReport));
         when(reportRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
         AiCoachingReportDocument refreshed = pipelineService.getPromptPack(userA, workoutId);
 
         assertThat(refreshed.portablePromptPackMarkdown()).contains("pain=knee");
+        assertThat(refreshed.workoutStartedAt()).isEqualTo(historicalWorkoutTime);
         assertThat(refreshed.generatedAt()).isEqualTo(fixedNow);
     }
 

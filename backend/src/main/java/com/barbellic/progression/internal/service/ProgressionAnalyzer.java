@@ -70,6 +70,7 @@ public class ProgressionAnalyzer {
             workout.getUserId(),
             workout.getId(),
             workout.getHevyWorkoutId(),
+            workout.getStartedAt(),
             workout.getTotalVolumeKg().doubleValue(),
             acwr.zone(),
             acwr.ratio(),

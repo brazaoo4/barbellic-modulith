@@ -24,11 +24,16 @@ import java.util.UUID;
     name = "idx_report_user_generated",
     def = "{'userId': 1, 'generatedAt': -1}"
 )
+@CompoundIndex(
+    name = "idx_report_user_workout_started",
+    def = "{'userId': 1, 'workoutStartedAt': -1}"
+)
 public record AiCoachingReportDocument(
     @Id @Nullable String id,
     UUID userId,
     UUID workoutId,
     String hevyWorkoutId,
+    @Nullable Instant workoutStartedAt,
     AiProviderType modelProvider,
     boolean fallbackUsed,
     @Nullable String fallbackReason,
@@ -38,6 +43,9 @@ public record AiCoachingReportDocument(
     WorkoutMetricsSnapshot metricsSnapshot,
     Instant generatedAt
 ) {
+    public Instant effectiveWorkoutStartedAt() {
+        return workoutStartedAt != null ? workoutStartedAt : generatedAt;
+    }
     public record WorkoutMetricsSnapshot(
         double totalVolumeKg,
         AcwrZone acwrZone,
@@ -103,6 +111,7 @@ public record AiCoachingReportDocument(
         UUID userId,
         UUID workoutId,
         String hevyWorkoutId,
+        @Nullable Instant workoutStartedAt,
         AiProviderType modelProvider,
         boolean fallbackUsed,
         @Nullable String fallbackReason,
@@ -117,6 +126,7 @@ public record AiCoachingReportDocument(
             userId,
             workoutId,
             hevyWorkoutId,
+            workoutStartedAt != null ? workoutStartedAt.truncatedTo(ChronoUnit.MILLIS) : null,
             modelProvider,
             fallbackUsed,
             fallbackReason,
@@ -138,6 +148,7 @@ public record AiCoachingReportDocument(
             userId,
             workoutId,
             hevyWorkoutId,
+            workoutStartedAt,
             modelProvider,
             fallbackUsed,
             fallbackReason,

@@ -106,7 +106,7 @@ class CoachControllerIntegrationTest {
         UUID workoutId = UUID.randomUUID();
 
         reportRepository.save(AiCoachingReportDocument.createOrReplace(
-            null, userAId, workoutId, "hevy_1",
+            null, userAId, workoutId, "hevy_1", Instant.now().minusSeconds(3600),
             AiProviderType.PROMPT_PACK_ONLY, false, null, null,
             "## System Instructions\n...", 42,
             new AiCoachingReportDocument.WorkoutMetricsSnapshot(5000.0, AcwrZone.SWEET_SPOT, 1.0, List.of(), List.of()),

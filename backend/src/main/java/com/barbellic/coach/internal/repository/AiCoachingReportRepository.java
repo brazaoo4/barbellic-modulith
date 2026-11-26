@@ -2,6 +2,7 @@ package com.barbellic.coach.internal.repository;
 
 import com.barbellic.coach.internal.domain.AiCoachingReportDocument;
 import org.springframework.data.mongodb.repository.MongoRepository;
+import org.springframework.data.mongodb.repository.Query;
 
 import java.time.Instant;
 import java.util.List;
@@ -16,4 +17,10 @@ public interface AiCoachingReportRepository extends MongoRepository<AiCoachingRe
         UUID userId,
         Instant since
     );
+
+    @Query("{ 'userId': ?0, '$or': [ "
+        + "{ 'workoutStartedAt': { '$gte': ?1, '$lte': ?2 } }, "
+        + "{ 'workoutStartedAt': null, 'generatedAt': { '$gte': ?1, '$lte': ?2 } } "
+        + "] }")
+    List<AiCoachingReportDocument> findReportsForVolumeWindow(UUID userId, Instant from, Instant to);
 }

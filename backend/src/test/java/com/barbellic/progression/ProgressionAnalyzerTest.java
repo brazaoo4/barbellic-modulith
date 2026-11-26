@@ -112,6 +112,7 @@ class ProgressionAnalyzerTest {
 
         WorkoutAnalyzedEvent published = eventCaptor.getValue();
         assertThat(published.userId()).isEqualTo(userId);
+        assertThat(published.workoutStartedAt()).isEqualTo(Instant.parse("2026-11-22T10:00:00Z"));
         assertThat(published.acwrZone()).isEqualTo(AcwrZone.INSUFFICIENT_DATA);
         assertThat(published.exercises()).singleElement().satisfies(insight -> {
             assertThat(insight.newPersonalRecord()).isTrue();

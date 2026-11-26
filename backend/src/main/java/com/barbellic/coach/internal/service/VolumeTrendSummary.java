@@ -21,6 +21,7 @@ public record VolumeTrendSummary(
         double currentWorkoutVolumeKg,
         Instant referenceTime
     ) {
+        Instant windowStart = referenceTime.minus(28, ChronoUnit.DAYS);
         Instant sevenDaysAgo = referenceTime.minus(7, ChronoUnit.DAYS);
 
         double total28d = currentWorkoutVolumeKg;
@@ -31,10 +32,14 @@ public record VolumeTrendSummary(
             if (prior.workoutId().equals(currentWorkoutId)) {
                 continue;
             }
+            Instant priorTime = prior.effectiveWorkoutStartedAt();
+            if (priorTime.isBefore(windowStart) || priorTime.isAfter(referenceTime)) {
+                continue;
+            }
             double vol = prior.metricsSnapshot().totalVolumeKg();
             total28d += vol;
             workoutCount++;
-            if (!prior.generatedAt().isBefore(sevenDaysAgo)) {
+            if (!priorTime.isBefore(sevenDaysAgo)) {
                 total7d += vol;
             }
         }

@@ -10,6 +10,7 @@ import com.barbellic.coach.internal.llm.LlmProviderPort;
 import com.barbellic.coach.internal.repository.AiCoachingReportRepository;
 import com.barbellic.progression.event.WorkoutAnalyzedEvent;
 import com.barbellic.shared.crypto.SecretEncryptionException;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -88,13 +89,16 @@ public class CoachPipelineService {
         List<AthleteContextDocument> recentNotes =
             contextService.getRecentContext(event.userId(), AthleteContextService.DEFAULT_CONTEXT_WINDOW_DAYS);
 
-        Instant trendCutoff = now.minus(VOLUME_TREND_WINDOW_DAYS, ChronoUnit.DAYS);
+        Instant workoutStartedAt = event.workoutStartedAt() != null
+            ? event.workoutStartedAt().truncatedTo(ChronoUnit.MILLIS)
+            : now;
+        Instant trendCutoff = workoutStartedAt.minus(VOLUME_TREND_WINDOW_DAYS, ChronoUnit.DAYS);
         List<AiCoachingReportDocument> reportsLast28Days =
-            reportRepository.findByUserIdAndGeneratedAtGreaterThanEqualOrderByGeneratedAtDesc(event.userId(), trendCutoff);
+            reportRepository.findReportsForVolumeWindow(event.userId(), trendCutoff, workoutStartedAt);
 
         var snapshot = AiCoachingReportDocument.WorkoutMetricsSnapshot.fromEvent(event);
         var volumeTrend = VolumeTrendSummary.fromRecentReports(
-            reportsLast28Days, event.workoutId(), event.totalVolumeKg(), now
+            reportsLast28Days, event.workoutId(), event.totalVolumeKg(), workoutStartedAt
         );
         var pack = promptPackGenerator.generate(snapshot, volumeTrend, recentNotes, now);
 
@@ -120,6 +124,14 @@ public class CoachPipelineService {
                     effectiveProvider = AiProviderType.PROMPT_PACK_ONLY;
                     fallbackUsed = true;
                     fallbackReason = ex.getMessage();
+                } catch (CallNotPermittedException ex) {
+                    log.warn(
+                        "LLM circuit breaker open for user {} workout {} on {}; degrading to PROMPT_PACK_ONLY",
+                        event.userId(), event.workoutId(), config.provider()
+                    );
+                    effectiveProvider = AiProviderType.PROMPT_PACK_ONLY;
+                    fallbackUsed = true;
+                    fallbackReason = "LLM circuit breaker is open";
                 }
             }
         } catch (SecretEncryptionException ex) {
@@ -137,6 +149,7 @@ public class CoachPipelineService {
             event.userId(),
             event.workoutId(),
             event.hevyWorkoutId(),
+            workoutStartedAt,
             effectiveProvider,
             fallbackUsed,
             fallbackReason,
@@ -189,12 +202,13 @@ public class CoachPipelineService {
         }
 
         Instant now = Instant.now(clock).truncatedTo(ChronoUnit.MILLIS);
-        Instant trendCutoff = now.minus(VOLUME_TREND_WINDOW_DAYS, ChronoUnit.DAYS);
+        Instant anchor = report.effectiveWorkoutStartedAt();
+        Instant trendCutoff = anchor.minus(VOLUME_TREND_WINDOW_DAYS, ChronoUnit.DAYS);
         List<AiCoachingReportDocument> reportsLast28Days =
-            reportRepository.findByUserIdAndGeneratedAtGreaterThanEqualOrderByGeneratedAtDesc(userId, trendCutoff);
+            reportRepository.findReportsForVolumeWindow(userId, trendCutoff, anchor);
 
         var volumeTrend = VolumeTrendSummary.fromRecentReports(
-            reportsLast28Days, workoutId, report.metricsSnapshot().totalVolumeKg(), now
+            reportsLast28Days, workoutId, report.metricsSnapshot().totalVolumeKg(), anchor
         );
         var refreshedPack = promptPackGenerator.generate(report.metricsSnapshot(), volumeTrend, recentNotes, now);
 

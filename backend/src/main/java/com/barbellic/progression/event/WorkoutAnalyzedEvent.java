@@ -3,6 +3,7 @@ package com.barbellic.progression.event;
 import org.jspecify.annotations.Nullable;
 import org.springframework.modulith.events.Externalized;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -11,6 +12,7 @@ public record WorkoutAnalyzedEvent (
     UUID userId,
     UUID workoutId,
     String hevyWorkoutId,
+    @Nullable Instant workoutStartedAt,
     double totalVolumeKg,
     AcwrZone acwrZone,
     double acwrRatio,
