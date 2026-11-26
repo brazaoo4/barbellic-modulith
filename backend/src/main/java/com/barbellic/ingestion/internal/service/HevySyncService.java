@@ -6,13 +6,16 @@ import com.barbellic.ingestion.internal.client.ResilientHevyClient;
 import com.barbellic.ingestion.internal.domain.*;
 import com.barbellic.ingestion.internal.repository.HevyConnectionRepository;
 import com.barbellic.ingestion.internal.repository.HevyWorkoutSyncDataRepository;
-import com.barbellic.ingestion.internal.security.AesGcmTokenEncryptor;
+import com.barbellic.shared.crypto.AesGcmSecretEncryptor;
+import com.barbellic.shared.crypto.SecretEncryptionException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -32,7 +35,7 @@ public class HevySyncService {
     private final HevyConnectionRepository connectionRepository;
     private final HevyWorkoutSyncDataRepository syncDataRepository;
     private final StringRedisTemplate redisTemplate;
-    private final AesGcmTokenEncryptor encryptor;
+    private final AesGcmSecretEncryptor encryptor;
     private final ResilientHevyClient resilientHevyClient;
     private final ApplicationEventPublisher eventPublisher;
 
@@ -40,7 +43,7 @@ public class HevySyncService {
         HevyConnectionRepository connectionRepository,
         HevyWorkoutSyncDataRepository syncDataRepository,
         StringRedisTemplate redisTemplate,
-        AesGcmTokenEncryptor encryptor,
+        AesGcmSecretEncryptor encryptor,
         ResilientHevyClient resilientHevyClient,
         ApplicationEventPublisher eventPublisher
     ) {
@@ -57,10 +60,13 @@ public class HevySyncService {
     @Transactional(noRollbackFor = HevyReauthRequiredException.class)
     public SyncResult syncUserWorkouts(UUID userId) {
         HevyConnection connection = connectionRepository.findByUserId(userId)
-            .orElseThrow(() -> new IllegalStateException("No Hevy connection found for user"));
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No Hevy connection found for user"));
 
         if (connection.getConnectionStatus() != ConnectionStatus.CONNECTED) {
-            throw new IllegalStateException("Hevy connection is not connected. Status: " + connection.getConnectionStatus());
+            throw new ResponseStatusException(
+                HttpStatus.CONFLICT,
+                "Hevy connection is not connected. Status: " + connection.getConnectionStatus()
+            );
         }
 
         if (connection.getAuthType() == AuthType.CSV_IMPORT) {
@@ -69,14 +75,14 @@ public class HevySyncService {
 
         String encryptedToken = redisTemplate.opsForValue().get("auth:hevy:token:" + userId);
         if (encryptedToken == null) {
-            throw new IllegalStateException("No stored credentials found in Redis for user");
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "No stored credentials found in Redis for user");
         }
 
         String token;
         try {
             token = encryptor.decrypt(encryptedToken);
-        } catch (Exception e) {
-            throw new IllegalStateException("Failed to decrypt stored credentials", e);
+        } catch (SecretEncryptionException e) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to decrypt stored credentials", e);
         }
 
         String since = connection.getLastSyncedAt() != null

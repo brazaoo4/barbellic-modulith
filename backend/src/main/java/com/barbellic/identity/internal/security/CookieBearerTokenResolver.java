@@ -15,6 +15,11 @@ public class CookieBearerTokenResolver implements BearerTokenResolver {
 
     @Override
     public String resolve(HttpServletRequest request) {
+        String headerToken = defaultResolver.resolve(request);
+        if (headerToken != null && !headerToken.isBlank()) {
+            return headerToken;
+        }
+
         if (request.getCookies() != null) {
             String cookieToken = Arrays.stream(request.getCookies())
                 .filter(c -> ACCESS_TOKEN_COOKIE.equals(c.getName()))
@@ -26,6 +31,6 @@ public class CookieBearerTokenResolver implements BearerTokenResolver {
             }
         }
 
-        return  defaultResolver.resolve(request);
+        return null;
     }
 }

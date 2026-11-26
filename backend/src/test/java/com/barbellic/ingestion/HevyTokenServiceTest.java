@@ -6,9 +6,9 @@ import com.barbellic.ingestion.internal.domain.AuthType;
 import com.barbellic.ingestion.internal.domain.ConnectionStatus;
 import com.barbellic.ingestion.internal.domain.HevyConnection;
 import com.barbellic.ingestion.internal.repository.HevyConnectionRepository;
-import com.barbellic.ingestion.internal.security.AesGcmTokenEncryptor;
 import com.barbellic.ingestion.internal.service.HevyReauthRequiredException;
 import com.barbellic.ingestion.internal.service.HevyTokenService;
+import com.barbellic.shared.crypto.AesGcmSecretEncryptor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -42,7 +42,7 @@ class HevyTokenServiceTest {
     private ValueOperations<String, String> valueOperations;
 
     @Mock
-    private AesGcmTokenEncryptor encryptor;
+    private AesGcmSecretEncryptor encryptor;
 
     @Mock
     private HevyApiClient hevyApiClient;

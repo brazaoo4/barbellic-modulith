@@ -44,6 +44,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static com.barbellic.TestCsrfSupport.spaCsrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -238,6 +239,7 @@ class ProgressionControllerIntegrationTest {
         // Unflag via exercise-level endpoint -> volume becomes 60*10 + 50*15 = 1350
         mockMvc.perform(patch("/api/v1/progression/workouts/{wId}/exercises/{eId}/anomaly", workout.getId(), cable.getId())
                 .cookie(cookieA)
+                .with(spaCsrf())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(new ProgressionController.ToggleAnomalyRequest(false))))
             .andExpect(status().isNoContent());
@@ -254,6 +256,7 @@ class ProgressionControllerIntegrationTest {
         // Exercise not present in workout -> 404
         mockMvc.perform(patch("/api/v1/progression/workouts/{wId}/exercises/{eId}/anomaly", workout.getId(), absent.getId())
                 .cookie(cookieA)
+                .with(spaCsrf())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(new ProgressionController.ToggleAnomalyRequest(true))))
             .andExpect(status().isNotFound());
@@ -261,6 +264,7 @@ class ProgressionControllerIntegrationTest {
         // Cross-tenant -> 404
         mockMvc.perform(patch("/api/v1/progression/workouts/{wId}/exercises/{eId}/anomaly", workout.getId(), cable.getId())
                 .cookie(cookieB)
+                .with(spaCsrf())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(new ProgressionController.ToggleAnomalyRequest(true))))
             .andExpect(status().isNotFound());
@@ -360,6 +364,7 @@ class ProgressionControllerIntegrationTest {
         var emptyReq = new CreateBodyMeasurementRequest(Instant.now(), null, null, "empty");
         mockMvc.perform(post("/api/v1/progression/body-measurements")
                 .cookie(cookieA)
+                .with(spaCsrf())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(emptyReq)))
             .andExpect(status().isBadRequest());
@@ -368,6 +373,7 @@ class ProgressionControllerIntegrationTest {
         var badWeightReq = new CreateBodyMeasurementRequest(Instant.now(), 600.0, 15.0, null);
         mockMvc.perform(post("/api/v1/progression/body-measurements")
                 .cookie(cookieA)
+                .with(spaCsrf())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(badWeightReq)))
             .andExpect(status().isBadRequest());
@@ -377,6 +383,7 @@ class ProgressionControllerIntegrationTest {
 
         MvcResult created1 = mockMvc.perform(post("/api/v1/progression/body-measurements")
                 .cookie(cookieA)
+                .with(spaCsrf())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(new CreateBodyMeasurementRequest(t2, 81.4, 14.2, "Morning"))))
             .andExpect(status().isCreated())
@@ -386,6 +393,7 @@ class ProgressionControllerIntegrationTest {
 
         mockMvc.perform(post("/api/v1/progression/body-measurements")
                 .cookie(cookieA)
+                .with(spaCsrf())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(new CreateBodyMeasurementRequest(t1, 82.0, null, null))))
             .andExpect(status().isCreated());
@@ -401,11 +409,11 @@ class ProgressionControllerIntegrationTest {
         UUID measurementId = UUID.fromString(createdNode.get("id").asText());
 
         // Cross-tenant delete -> 404
-        mockMvc.perform(delete("/api/v1/progression/body-measurements/{id}", measurementId).cookie(cookieB))
+        mockMvc.perform(delete("/api/v1/progression/body-measurements/{id}", measurementId).cookie(cookieB).with(spaCsrf()))
             .andExpect(status().isNotFound());
 
         // Owner delete -> 204
-        mockMvc.perform(delete("/api/v1/progression/body-measurements/{id}", measurementId).cookie(cookieA))
+        mockMvc.perform(delete("/api/v1/progression/body-measurements/{id}", measurementId).cookie(cookieA).with(spaCsrf()))
             .andExpect(status().isNoContent());
 
         mockMvc.perform(get("/api/v1/progression/body-measurements?days=30").cookie(cookieA))

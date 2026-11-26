@@ -26,7 +26,20 @@ public class AesGcmSecretEncryptor {
     private final SecureRandom secureRandom = new SecureRandom();
 
     public AesGcmSecretEncryptor(@Value("${barbellic.encryption.secret-key}") String base64Key) {
-        byte[] decoded = Base64.getDecoder().decode(base64Key);
+        if (base64Key == null || base64Key.isBlank()) {
+            throw new IllegalArgumentException(
+                "BARBELLIC_ENCRYPTION_KEY must be set to a valid Base64-encoded 32-byte AES-256 key"
+            );
+        }
+        byte[] decoded;
+        try {
+            decoded = Base64.getDecoder().decode(base64Key.trim());
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalArgumentException(
+                "BARBELLIC_ENCRYPTION_KEY must be a valid Base64-encoded 32-byte AES-256 key",
+                ex
+            );
+        }
         if (decoded.length != KEY_LENGTH_BYTES) {
             throw new IllegalArgumentException("AES-256 secret key must be 32 bytes");
         }

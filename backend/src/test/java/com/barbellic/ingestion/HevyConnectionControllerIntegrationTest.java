@@ -12,7 +12,7 @@ import com.barbellic.ingestion.internal.domain.ConnectionStatus;
 import com.barbellic.ingestion.internal.domain.HevyConnection;
 import com.barbellic.ingestion.internal.provider.PlaywrightRecaptchaProvider;
 import com.barbellic.ingestion.internal.repository.HevyConnectionRepository;
-import com.barbellic.ingestion.internal.security.AesGcmTokenEncryptor;
+import com.barbellic.shared.crypto.AesGcmSecretEncryptor;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -37,6 +37,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
+import static com.barbellic.TestCsrfSupport.spaCsrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -59,7 +60,7 @@ class HevyConnectionControllerIntegrationTest {
     private StringRedisTemplate redisTemplate;
 
     @Autowired
-    private AesGcmTokenEncryptor encryptor;
+    private AesGcmSecretEncryptor encryptor;
 
     @Autowired
     private ObjectMapper objectMapper;
@@ -150,6 +151,7 @@ class HevyConnectionControllerIntegrationTest {
 
         mockMvc.perform(post("/api/v1/connections/hevy")
                 .cookie(authCookie)
+                .with(spaCsrf())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(linkReq)))
             .andExpect(status().isOk())
@@ -183,6 +185,7 @@ class HevyConnectionControllerIntegrationTest {
 
         mockMvc.perform(post("/api/v1/connections/hevy")
                 .cookie(authCookie)
+                .with(spaCsrf())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(linkReq)))
             .andExpect(status().isOk())
@@ -216,7 +219,7 @@ class HevyConnectionControllerIntegrationTest {
         when(resilientHevyClient.fetchWorkouts(eq(userId), eq("mock_hevy_token"), eq(AuthType.OAUTH_CREDENTIALS), any()))
             .thenReturn(new HevyWorkoutsResponse(1, 1, List.of(workout)));
 
-        mockMvc.perform(post("/api/v1/connections/hevy/sync").cookie(authCookie))
+        mockMvc.perform(post("/api/v1/connections/hevy/sync").cookie(authCookie).with(spaCsrf()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.status").value("SYNCED"))
             .andExpect(jsonPath("$.workoutsSynced").value(1))
@@ -237,7 +240,7 @@ class HevyConnectionControllerIntegrationTest {
         redisTemplate.opsForValue().set("auth:hevy:token:" + userId, "encrypted_token");
         redisTemplate.opsForValue().set("auth:hevy:refresh:" + userId, "encrypted_refresh");
 
-        mockMvc.perform(delete("/api/v1/connections/hevy").cookie(authCookie))
+        mockMvc.perform(delete("/api/v1/connections/hevy").cookie(authCookie).with(spaCsrf()))
             .andExpect(status().isNoContent());
 
         assertThat(redisTemplate.hasKey("auth:hevy:token:" + userId)).isFalse();

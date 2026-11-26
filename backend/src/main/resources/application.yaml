@@ -1,6 +1,15 @@
 spring:
   application:
     name: barbellic
+  config:
+    import:
+      - optional:file:.env[.properties]
+      - optional:file:../.env[.properties]
+      - optional:classpath:application-local.yaml
+      - optional:classpath:application-test.yaml
+  mvc:
+    problemdetails:
+      enabled: true
   threads:
     virtual:
       enabled: true
@@ -12,7 +21,7 @@ spring:
   datasource:
     url: jdbc:postgresql://localhost:5432/barbellic
     username: barbellic
-    password: ${POSTGRES_PASSWORD:barbellic_password}
+    password: ${POSTGRES_PASSWORD}
     driver-class-name: org.postgresql.Driver
   jpa:
     hibernate:
@@ -21,7 +30,7 @@ spring:
 
   # MongoDB (coach)
   mongodb:
-    uri: ${MONGO_URI:mongodb://barbellic:barbellic_password@localhost:27017/barbellic_coach?authSource=admin}
+    uri: ${MONGO_URI}
     representation:
       uuid: standard
 
@@ -34,7 +43,7 @@ spring:
         enabled: false
       host: localhost
       port: 6379
-      password: ${REDIS_PASSWORD:barbellic_password}
+      password: ${REDIS_PASSWORD}
 
   # Apache Kafka (KRaft)
   kafka:
@@ -53,14 +62,14 @@ spring:
 
 barbellic:
   auth:
-    registration-enabled: true
+    registration-enabled: ${BARBELLIC_REGISTRATION_ENABLED:true}
     cookie:
-      secure: false
+      secure: ${BARBELLIC_COOKIE_SECURE:true}
     jwt:
       keys-dir: keys
   encryption:
     # 32 random bytes encoded in Base64 (AES-256)
-    secret-key: "${BARBELLIC_ENCRYPTION_KEY:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}"
+    secret-key: ${BARBELLIC_ENCRYPTION_KEY}
   coach:
     provider: ${BARBELLIC_AI_PROVIDER:PROMPT_PACK_ONLY}
     model: ${BARBELLIC_AI_MODEL:}

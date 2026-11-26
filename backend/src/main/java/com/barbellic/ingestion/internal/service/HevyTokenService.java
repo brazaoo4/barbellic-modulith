@@ -4,7 +4,7 @@ import com.barbellic.ingestion.event.SystemAlertEvent;
 import com.barbellic.ingestion.internal.client.HevyApiClient;
 import com.barbellic.ingestion.internal.domain.ConnectionStatus;
 import com.barbellic.ingestion.internal.repository.HevyConnectionRepository;
-import com.barbellic.ingestion.internal.security.AesGcmTokenEncryptor;
+import com.barbellic.shared.crypto.AesGcmSecretEncryptor;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -28,14 +28,14 @@ public class HevyTokenService {
     private static final Duration TOKEN_VAULT_TTL = Duration.ofDays(90);
 
     private final StringRedisTemplate redisTemplate;
-    private final AesGcmTokenEncryptor encryptor;
+    private final AesGcmSecretEncryptor encryptor;
     private final HevyApiClient hevyApiClient;
     private final HevyConnectionRepository connectionRepository;
     private final ApplicationEventPublisher eventPublisher;
 
     public HevyTokenService(
         StringRedisTemplate redisTemplate,
-        AesGcmTokenEncryptor encryptor,
+        AesGcmSecretEncryptor encryptor,
         HevyApiClient hevyApiClient,
         HevyConnectionRepository connectionRepository,
         ApplicationEventPublisher eventPublisher

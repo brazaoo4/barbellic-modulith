@@ -1,0 +1,16 @@
+# Test-only defaults imported via spring.config.import (not packaged in production JAR)
+spring:
+  datasource:
+    password: test_pg_password
+  mongodb:
+    uri: mongodb://test:test@localhost:27017/barbellic_coach?authSource=admin
+  data:
+    redis:
+      password: test_redis_password
+
+barbellic:
+  auth:
+    cookie:
+      secure: false
+  encryption:
+    secret-key: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=

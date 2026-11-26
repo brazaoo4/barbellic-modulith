@@ -12,8 +12,10 @@ import com.barbellic.ingestion.internal.strategy.OAuthCredentialAuth;
 import com.barbellic.ingestion.internal.strategy.ProApiKeyAuth;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -40,8 +42,10 @@ public class ConnectionService {
     }
 
     public void linkAccount(UUID userId, HevyAuthStrategy strategy) {
-        if (hevyConnectionRepository.existsByUserId(userId) && hevyConnectionRepository.findByUserId(userId).get().getConnectionStatus() == ConnectionStatus.CONNECTED) {
-            throw new IllegalStateException("Cannot link account with userId " + userId);
+        if (hevyConnectionRepository.findByUserId(userId)
+            .filter(conn -> conn.getConnectionStatus() == ConnectionStatus.CONNECTED)
+            .isPresent()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Hevy account is already connected");
         }
 
         HevyTokens tokens = switch (strategy) {

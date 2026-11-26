@@ -34,10 +34,12 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static com.barbellic.TestCsrfSupport.spaCsrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -134,6 +136,7 @@ class CoachControllerIntegrationTest {
         var putReq = new UpdateAdminCoachSettingsRequest(AiProviderType.GROQ, "llama-3.3-70b-versatile", "gsk_live_secret");
         mockMvc.perform(put("/api/v1/admin/coach/settings")
                 .cookie(userCookie)
+                .with(spaCsrf())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(putReq)))
             .andExpect(status().isForbidden());
@@ -141,6 +144,7 @@ class CoachControllerIntegrationTest {
         // Admin overrides app-level AI key via UI endpoint
         mockMvc.perform(put("/api/v1/admin/coach/settings")
                 .cookie(adminCookie)
+                .with(spaCsrf())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(putReq)))
             .andExpect(status().isOk())
@@ -156,6 +160,7 @@ class CoachControllerIntegrationTest {
         var modelOnlyReq = new UpdateAdminCoachSettingsRequest(AiProviderType.GROQ, "mixtral-8x7b-32768", null);
         mockMvc.perform(put("/api/v1/admin/coach/settings")
                 .cookie(adminCookie)
+                .with(spaCsrf())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(modelOnlyReq)))
             .andExpect(status().isOk())
@@ -170,7 +175,7 @@ class CoachControllerIntegrationTest {
             .andExpect(jsonPath("$.modelName").value("mixtral-8x7b-32768"));
 
         // Admin resets override back to .env defaults
-        mockMvc.perform(delete("/api/v1/admin/coach/settings").cookie(adminCookie))
+        mockMvc.perform(delete("/api/v1/admin/coach/settings").cookie(adminCookie).with(spaCsrf()))
             .andExpect(status().isNoContent());
 
         mockMvc.perform(get("/api/v1/admin/coach/settings").cookie(adminCookie))
@@ -179,17 +184,34 @@ class CoachControllerIntegrationTest {
     }
 
     @Test
-    @DisplayName("POST /api/v1/coach/context persists PWA note and extracts subjective signals")
-    void createContextNote_returns201AndExtractsSignals() throws Exception {
+    @DisplayName("POST /api/v1/coach/context persists PWA note, requires CSRF for cookie auth, and exempts Bearer auth")
+    void createContextNote_returns201AndEnforcesCsrfOnlyForCookieAuth() throws Exception {
         Cookie cookieA = registerStandardUser("notes_user@barbellic.io");
         var req = new CreateContextNoteRequest("Slept 5h, right shoulder feels sore", null);
 
+        // Cookie auth without CSRF -> 403 ProblemDetail
         mockMvc.perform(post("/api/v1/coach/context")
                 .cookie(cookieA)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(req)))
+            .andExpect(status().isForbidden())
+            .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON));
+
+        // Cookie auth with CSRF -> 201
+        mockMvc.perform(post("/api/v1/coach/context")
+                .cookie(cookieA)
+                .with(spaCsrf())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(req)))
             .andExpect(status().isCreated())
             .andExpect(jsonPath("$.extractedSleepHours").value(5.0))
             .andExpect(jsonPath("$.painLocations[0]").value("shoulder"));
+
+        // Authorization: Bearer auth without CSRF -> 201
+        mockMvc.perform(post("/api/v1/coach/context")
+                .header("Authorization", "Bearer " + cookieA.getValue())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(req)))
+            .andExpect(status().isCreated());
     }
 }

@@ -30,6 +30,7 @@ import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static com.barbellic.TestCsrfSupport.spaCsrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -96,15 +97,16 @@ class NotificationConnectionControllerIntegrationTest {
     @Test
     @DisplayName("Notification connection endpoints reject unauthenticated callers with 401")
     void unauthenticatedCalls_shouldReturn401() throws Exception {
-        mockMvc.perform(post("/api/v1/connections/telegram/initiate"))
+        mockMvc.perform(post("/api/v1/connections/telegram/initiate").with(spaCsrf()))
             .andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/v1/connections/notifications"))
             .andExpect(status().isUnauthorized());
         mockMvc.perform(put("/api/v1/connections/discord")
+                .with(spaCsrf())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(new DiscordWebhookRequest(VALID_DISCORD_WEBHOOK))))
             .andExpect(status().isUnauthorized());
-        mockMvc.perform(delete("/api/v1/connections/notifications/TELEGRAM"))
+        mockMvc.perform(delete("/api/v1/connections/notifications/TELEGRAM").with(spaCsrf()))
             .andExpect(status().isUnauthorized());
     }
 
@@ -114,7 +116,7 @@ class NotificationConnectionControllerIntegrationTest {
         Cookie user1Cookie = registerAndGetCookie("tg_user1@barbellic.io");
         UUID user1Id = userRepository.findByEmail("tg_user1@barbellic.io").orElseThrow().getId();
 
-        MvcResult initResult1 = mockMvc.perform(post("/api/v1/connections/telegram/initiate").cookie(user1Cookie))
+        MvcResult initResult1 = mockMvc.perform(post("/api/v1/connections/telegram/initiate").cookie(user1Cookie).with(spaCsrf()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.expiresInSeconds").value(600))
             .andReturn();
@@ -139,7 +141,7 @@ class NotificationConnectionControllerIntegrationTest {
         Cookie user2Cookie = registerAndGetCookie("tg_user2@barbellic.io");
         UUID user2Id = userRepository.findByEmail("tg_user2@barbellic.io").orElseThrow().getId();
 
-        MvcResult initResult2 = mockMvc.perform(post("/api/v1/connections/telegram/initiate").cookie(user2Cookie))
+        MvcResult initResult2 = mockMvc.perform(post("/api/v1/connections/telegram/initiate").cookie(user2Cookie).with(spaCsrf()))
             .andExpect(status().isOk())
             .andReturn();
         String linkUrl2 = objectMapper.readTree(initResult2.getResponse().getContentAsString()).get("linkUrl").asText();
@@ -159,6 +161,7 @@ class NotificationConnectionControllerIntegrationTest {
         // Reject SSRF / non-Discord URLs
         mockMvc.perform(put("/api/v1/connections/discord")
                 .cookie(userCookie)
+                .with(spaCsrf())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(
                     new DiscordWebhookRequest("http://localhost:8080/api/webhooks/123456789012345678/abcdefghijklmnopqrstuvwxyz0123456789ABCDEF"))))
@@ -166,6 +169,7 @@ class NotificationConnectionControllerIntegrationTest {
 
         mockMvc.perform(put("/api/v1/connections/discord")
                 .cookie(userCookie)
+                .with(spaCsrf())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(
                     new DiscordWebhookRequest("https://evil.com/api/webhooks/123456789012345678/abcdefghijklmnopqrstuvwxyz0123456789ABCDEF"))))
@@ -174,6 +178,7 @@ class NotificationConnectionControllerIntegrationTest {
         // Accept valid Discord webhook URL
         mockMvc.perform(put("/api/v1/connections/discord")
                 .cookie(userCookie)
+                .with(spaCsrf())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(new DiscordWebhookRequest(VALID_DISCORD_WEBHOOK))))
             .andExpect(status().isOk())
@@ -202,12 +207,12 @@ class NotificationConnectionControllerIntegrationTest {
 
         // Another user's DELETE should not remove caller's Discord connection
         Cookie otherCookie = registerAndGetCookie("other_user@barbellic.io");
-        mockMvc.perform(delete("/api/v1/connections/notifications/DISCORD").cookie(otherCookie))
+        mockMvc.perform(delete("/api/v1/connections/notifications/DISCORD").cookie(otherCookie).with(spaCsrf()))
             .andExpect(status().isNoContent());
         assertThat(notificationConnectionRepository.findByUserIdAndChannelType(userId, ChannelType.DISCORD)).isPresent();
 
         // Caller's DELETE removes their own connection
-        mockMvc.perform(delete("/api/v1/connections/notifications/discord").cookie(userCookie))
+        mockMvc.perform(delete("/api/v1/connections/notifications/discord").cookie(userCookie).with(spaCsrf()))
             .andExpect(status().isNoContent());
         assertThat(notificationConnectionRepository.findByUserIdAndChannelType(userId, ChannelType.DISCORD)).isEmpty();
     }

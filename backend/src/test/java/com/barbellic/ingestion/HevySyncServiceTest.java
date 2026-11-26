@@ -6,8 +6,8 @@ import com.barbellic.ingestion.internal.client.ResilientHevyClient;
 import com.barbellic.ingestion.internal.domain.*;
 import com.barbellic.ingestion.internal.repository.HevyConnectionRepository;
 import com.barbellic.ingestion.internal.repository.HevyWorkoutSyncDataRepository;
-import com.barbellic.ingestion.internal.security.AesGcmTokenEncryptor;
 import com.barbellic.ingestion.internal.service.HevySyncService;
+import com.barbellic.shared.crypto.AesGcmSecretEncryptor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -18,6 +18,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.Optional;
@@ -44,7 +46,7 @@ class HevySyncServiceTest {
     private ValueOperations<String, String> valueOperations;
 
     @Mock
-    private AesGcmTokenEncryptor encryptor;
+    private AesGcmSecretEncryptor encryptor;
 
     @Mock
     private ResilientHevyClient resilientHevyClient;
@@ -130,13 +132,14 @@ class HevySyncServiceTest {
     }
 
     @Test
-    @DisplayName("syncUserWorkouts: throws exception when connection is not CONNECTED")
+    @DisplayName("syncUserWorkouts: throws 409 Conflict when connection is not CONNECTED")
     void syncUserWorkouts_whenNotConnected_shouldThrowException() {
         HevyConnection connection = new HevyConnection(userId, AuthType.OAUTH_CREDENTIALS, ConnectionStatus.NEEDS_REAUTH, "hevy_u1");
         when(connectionRepository.findByUserId(userId)).thenReturn(Optional.of(connection));
 
         assertThatThrownBy(() -> syncService.syncUserWorkouts(userId))
-            .isInstanceOf(IllegalStateException.class)
+            .isInstanceOf(ResponseStatusException.class)
+            .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode()).isEqualTo(HttpStatus.CONFLICT))
             .hasMessageContaining("not connected");
 
         verifyNoInteractions(resilientHevyClient);
@@ -144,7 +147,7 @@ class HevySyncServiceTest {
     }
 
     @Test
-    @DisplayName("syncUserWorkouts: throws exception when no stored token exists in Redis")
+    @DisplayName("syncUserWorkouts: throws 409 Conflict when no stored token exists in Redis")
     void syncUserWorkouts_whenNoTokenInRedis_shouldThrowException() {
         HevyConnection connection = new HevyConnection(userId, AuthType.OAUTH_CREDENTIALS, ConnectionStatus.CONNECTED, "hevy_u1");
         when(connectionRepository.findByUserId(userId)).thenReturn(Optional.of(connection));
@@ -153,7 +156,8 @@ class HevySyncServiceTest {
         when(valueOperations.get("auth:hevy:token:" + userId)).thenReturn(null);
 
         assertThatThrownBy(() -> syncService.syncUserWorkouts(userId))
-            .isInstanceOf(IllegalStateException.class)
+            .isInstanceOf(ResponseStatusException.class)
+            .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode()).isEqualTo(HttpStatus.CONFLICT))
             .hasMessageContaining("No stored credentials found");
     }
 

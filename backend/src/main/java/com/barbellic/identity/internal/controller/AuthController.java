@@ -13,10 +13,13 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 
+import java.net.URI;
 import java.util.Arrays;
 import java.util.Locale;
 
@@ -51,9 +54,19 @@ public class AuthController {
     public record UserResponse(String id, String email, String displayName, String role) {}
 
     @PostMapping("/register")
-    public ResponseEntity<?> register(@RequestBody RegisterRequest req, HttpServletResponse res) {
+    public ResponseEntity<?> register(
+        @RequestBody RegisterRequest req,
+        HttpServletRequest request,
+        HttpServletResponse res
+    ) {
         if (!registrationEnabled) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).body("Public registration is disabled.");
+            return problem(
+                HttpStatus.FORBIDDEN,
+                "registration-disabled",
+                "Registration Disabled",
+                "Public registration is disabled.",
+                request
+            );
         }
 
         String normalizedEmail = req.email() != null ? req.email().trim().toLowerCase(Locale.ROOT) : "";
@@ -61,7 +74,13 @@ public class AuthController {
             || req.displayName() == null || req.displayName().isBlank()
             || req.password() == null || req.password().isBlank()
             || userRepository.existsByEmail(normalizedEmail)) {
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body("Unable to complete registration.");
+            return problem(
+                HttpStatus.BAD_REQUEST,
+                "registration-failed",
+                "Registration Failed",
+                "Unable to complete registration.",
+                request
+            );
         }
 
         var user = new User(normalizedEmail, req.displayName(), passwordEncoder.encode(req.password()), Role.ROLE_USER);
@@ -75,7 +94,11 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public ResponseEntity<?> login(@RequestBody LoginRequest req, HttpServletResponse response) {
+    public ResponseEntity<?> login(
+        @RequestBody LoginRequest req,
+        HttpServletRequest request,
+        HttpServletResponse response
+    ) {
         String normalizedEmail = req.email() != null ? req.email().trim().toLowerCase(Locale.ROOT) : "";
         var user = userRepository.findByEmail(normalizedEmail).orElse(null);
 
@@ -84,7 +107,13 @@ public class AuthController {
         boolean passwordMatches = passwordEncoder.matches(rawPassword, targetHash);
 
         if (req.password() == null || user == null || !passwordMatches || !user.isEnabled()) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Invalid email or password");
+            return problem(
+                HttpStatus.UNAUTHORIZED,
+                "unauthorized",
+                "Unauthorized",
+                "Invalid email or password",
+                request
+            );
         }
 
         var tokens = tokenService.createTokenFamily(user.getId(), user.getEmail(), user.getRole());
@@ -99,7 +128,13 @@ public class AuthController {
     public ResponseEntity<?> refresh(HttpServletRequest req, HttpServletResponse res) {
         String refreshToken = extractCookie(req, CookieHelper.REFRESH_COOKIE);
         if (refreshToken == null) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Missing refresh token cookie");
+            return problem(
+                HttpStatus.UNAUTHORIZED,
+                "unauthorized",
+                "Unauthorized",
+                "Missing refresh token cookie",
+                req
+            );
         }
 
         try {
@@ -110,7 +145,13 @@ public class AuthController {
             return ResponseEntity.ok().build();
         } catch (SecurityException ex) {
             clearAuthCookies(res);
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(ex.getMessage());
+            return problem(
+                HttpStatus.UNAUTHORIZED,
+                "unauthorized",
+                "Unauthorized",
+                ex.getMessage(),
+                req
+            );
         }
     }
 
@@ -137,6 +178,22 @@ public class AuthController {
     private void clearAuthCookies(HttpServletResponse response) {
         response.addHeader(HttpHeaders.SET_COOKIE, cookieHelper.cleanCookie(CookieHelper.ACCESS_COOKIE, "/").toString());
         response.addHeader(HttpHeaders.SET_COOKIE, cookieHelper.cleanCookie(CookieHelper.REFRESH_COOKIE, "/api/v1/auth").toString());
+    }
+
+    private ResponseEntity<ProblemDetail> problem(
+        HttpStatus status,
+        String slug,
+        String title,
+        String detail,
+        HttpServletRequest request
+    ) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
+        problem.setTitle(title);
+        problem.setType(URI.create("https://barbellic.com/errors/" + slug));
+        problem.setProperty("path", request.getRequestURI());
+        return ResponseEntity.status(status)
+            .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+            .body(problem);
     }
 
     private String extractCookie(HttpServletRequest request, String name) {

@@ -22,6 +22,7 @@ import tools.jackson.databind.ObjectMapper;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static com.barbellic.TestCsrfSupport.spaCsrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -93,7 +94,10 @@ class AuthControllerIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(req)))
             .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$").value("Unable to complete registration."));
+            .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+            .andExpect(jsonPath("$.status").value(400))
+            .andExpect(jsonPath("$.title").value("Registration Failed"))
+            .andExpect(jsonPath("$.detail").value("Unable to complete registration."));
     }
 
     @Test
@@ -161,7 +165,8 @@ class AuthControllerIntegrationTest {
         Cookie initialRefreshCookie = registerTestUserAndGetCookie("athlete@barbellic.io", "Password123!", CookieHelper.REFRESH_COOKIE);
 
         MvcResult refreshResult = mockMvc.perform(post("/api/v1/auth/refresh")
-                .cookie(initialRefreshCookie))
+                .cookie(initialRefreshCookie)
+                .with(spaCsrf()))
             .andExpect(status().isOk())
             .andExpect(cookie().exists(CookieHelper.ACCESS_COOKIE))
             .andExpect(cookie().exists(CookieHelper.REFRESH_COOKIE))
@@ -180,7 +185,8 @@ class AuthControllerIntegrationTest {
 
         // Step 2: Legitimate refresh: Token 1 rotated to Token 2
         MvcResult firstRefresh = mockMvc.perform(post("/api/v1/auth/refresh")
-                .cookie(token1))
+                .cookie(token1)
+                .with(spaCsrf()))
             .andExpect(status().isOk())
             .andReturn();
 
@@ -189,15 +195,19 @@ class AuthControllerIntegrationTest {
 
         // Step 3: Attacker tries to reuse Token 1 (Replay Attack!)
         mockMvc.perform(post("/api/v1/auth/refresh")
-                .cookie(token1))
+                .cookie(token1)
+                .with(spaCsrf()))
             .andExpect(status().isUnauthorized())
-            .andExpect(jsonPath("$").value("Replay attack detected. Token family invalidated."));
+            .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+            .andExpect(jsonPath("$.detail").value("Replay attack detected. Token family invalidated."));
 
         // Step 4: Proves family invalidation in Redis: Token 2 is now also revoked!
         mockMvc.perform(post("/api/v1/auth/refresh")
-                .cookie(token2))
+                .cookie(token2)
+                .with(spaCsrf()))
             .andExpect(status().isUnauthorized())
-            .andExpect(jsonPath("$").value("Invalid refresh token"));
+            .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+            .andExpect(jsonPath("$.detail").value("Invalid refresh token"));
     }
 
     @Test
@@ -206,15 +216,50 @@ class AuthControllerIntegrationTest {
         Cookie refreshCookie = registerTestUserAndGetCookie("athlete@barbellic.io", "Password123!", CookieHelper.REFRESH_COOKIE);
 
         mockMvc.perform(post("/api/v1/auth/logout")
-                .cookie(refreshCookie))
+                .cookie(refreshCookie)
+                .with(spaCsrf()))
             .andExpect(status().isNoContent())
             .andExpect(cookie().maxAge(CookieHelper.ACCESS_COOKIE, 0))
             .andExpect(cookie().maxAge(CookieHelper.REFRESH_COOKIE, 0));
 
         // Subsequent refresh attempt must fail
         mockMvc.perform(post("/api/v1/auth/refresh")
-                .cookie(refreshCookie))
+                .cookie(refreshCookie)
+                .with(spaCsrf()))
             .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("GET /me & POST /logout: issues non-HttpOnly XSRF-TOKEN cookie, rejects missing CSRF, accepts matching SPA header, and exempts Bearer")
+    void csrfProtection_issuesXsrfCookieAndRejectsMissingToken() throws Exception {
+        Cookie accessCookie = registerTestUserAndGetCookie("csrf_user@barbellic.io", "Password123!", CookieHelper.ACCESS_COOKIE);
+
+        MvcResult meResult = mockMvc.perform(get("/api/v1/auth/me").cookie(accessCookie))
+            .andExpect(status().isOk())
+            .andExpect(cookie().exists("XSRF-TOKEN"))
+            .andExpect(cookie().httpOnly("XSRF-TOKEN", false))
+            .andReturn();
+
+        Cookie xsrfCookie = meResult.getResponse().getCookie("XSRF-TOKEN");
+        assertThat(xsrfCookie).isNotNull();
+
+        // Missing CSRF token on cookie-authenticated mutation -> 403 ProblemDetail
+        mockMvc.perform(post("/api/v1/auth/logout").cookie(accessCookie))
+            .andExpect(status().isForbidden())
+            .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+            .andExpect(jsonPath("$.status").value(403));
+
+        // Matching XSRF-TOKEN cookie + X-XSRF-TOKEN header -> 204 No Content
+        mockMvc.perform(post("/api/v1/auth/logout")
+                .cookie(accessCookie, xsrfCookie)
+                .header("X-XSRF-TOKEN", xsrfCookie.getValue()))
+            .andExpect(status().isNoContent());
+
+        // Authorization: Bearer mutation without CSRF cookie/header -> 204 No Content
+        Cookie bearerUserCookie = registerTestUserAndGetCookie("bearer_csrf_user@barbellic.io", "Password123!", CookieHelper.ACCESS_COOKIE);
+        mockMvc.perform(post("/api/v1/auth/logout")
+                .header("Authorization", "Bearer " + bearerUserCookie.getValue()))
+            .andExpect(status().isNoContent());
     }
 
     @Test
