@@ -42,11 +42,13 @@ public interface HevyApiClient {
         @RequestParam(name = "offset", defaultValue = "0") int offset
     );
 
-    // Free Web API: Refresh token
-    @PostExchange("/refresh_token")
+    // Free Web API: Refresh token (matches Hevy Web auth2.0 endpoint: POST /auth/refresh_token)
+    @PostExchange("/auth/refresh_token")
     HevyRefreshTokenResponse refreshWebToken(
+        @RequestHeader(value = "Authorization", required = false) String bearerToken,
         @RequestHeader("x-api-key") String webApiKey,
         @RequestHeader("Hevy-Platform") String platform,
+        @RequestHeader("x-client-time") String clientTime,
         @RequestBody HevyRefreshTokenRequest request
     );
 }

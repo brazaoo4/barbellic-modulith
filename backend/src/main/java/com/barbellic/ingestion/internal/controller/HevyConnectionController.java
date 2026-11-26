@@ -6,6 +6,7 @@ import com.barbellic.ingestion.internal.domain.AuthType;
 import com.barbellic.ingestion.internal.domain.ConnectionStatus;
 import com.barbellic.ingestion.internal.domain.HevyConnection;
 import com.barbellic.ingestion.internal.service.ConnectionService;
+import com.barbellic.ingestion.internal.service.HevyReauthRequiredException;
 import com.barbellic.ingestion.internal.service.HevySyncCoordinator;
 import com.barbellic.ingestion.internal.service.HevySyncService;
 import com.barbellic.ingestion.internal.service.HevyUpstreamUnavailableException;
@@ -109,6 +110,8 @@ public class HevyConnectionController {
         try {
             HevySyncService.SyncResult result = hevySyncCoordinator.syncUserWorkouts(user.userId());
             return ResponseEntity.ok(result);
+        } catch (HevyReauthRequiredException ex) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Hevy session expired. Please reconnect Hevy in Settings.", ex);
         } catch (HevyUpstreamUnavailableException ex) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage(), ex);
         }

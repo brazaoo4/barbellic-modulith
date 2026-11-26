@@ -76,9 +76,14 @@ public class HevyTokenService {
 
         try {
             String refreshToken = encryptor.decrypt(encryptedRefresh);
+            String encryptedAccess = redisTemplate.opsForValue().get("auth:hevy:token:" + userId);
+            String authHeader = encryptedAccess != null ? "Bearer " + encryptor.decrypt(encryptedAccess) : null;
+            String clientTime = String.valueOf(System.currentTimeMillis() / 1000.0);
             HevyApiClient.HevyRefreshTokenResponse response = hevyApiClient.refreshWebToken(
+                authHeader,
                 WEB_API_KEY,
                 "web",
+                clientTime,
                 new HevyApiClient.HevyRefreshTokenRequest(refreshToken)
             );
 

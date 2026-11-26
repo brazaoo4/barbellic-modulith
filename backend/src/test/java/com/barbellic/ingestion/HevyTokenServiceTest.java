@@ -79,10 +79,12 @@ class HevyTokenServiceTest {
     void refreshUserToken_shouldCallHevyAndRotateTokens() throws Exception {
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
         when(valueOperations.get("auth:hevy:refresh:" + userId)).thenReturn("enc_old_refresh");
+        when(valueOperations.get("auth:hevy:token:" + userId)).thenReturn("enc_old_access");
         when(encryptor.decrypt("enc_old_refresh")).thenReturn("plain_old_refresh");
+        when(encryptor.decrypt("enc_old_access")).thenReturn("plain_old_access");
 
         var refreshResponse = new HevyApiClient.HevyRefreshTokenResponse("new_access", "new_refresh");
-        when(hevyApiClient.refreshWebToken(eq("shelobs_hevy_web"), eq("web"), any()))
+        when(hevyApiClient.refreshWebToken(eq("Bearer plain_old_access"), eq("shelobs_hevy_web"), eq("web"), any(), any()))
             .thenReturn(refreshResponse);
 
         when(encryptor.encrypt("new_access")).thenReturn("enc_new_access");
@@ -118,9 +120,11 @@ class HevyTokenServiceTest {
     void refreshUserToken_whenHevyRejects_shouldMarkNeedsReauth() throws Exception {
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
         when(valueOperations.get("auth:hevy:refresh:" + userId)).thenReturn("enc_refresh");
+        when(valueOperations.get("auth:hevy:token:" + userId)).thenReturn("enc_access");
         when(encryptor.decrypt("enc_refresh")).thenReturn("plain_refresh");
+        when(encryptor.decrypt("enc_access")).thenReturn("plain_access");
 
-        when(hevyApiClient.refreshWebToken(eq("shelobs_hevy_web"), eq("web"), any()))
+        when(hevyApiClient.refreshWebToken(eq("Bearer plain_access"), eq("shelobs_hevy_web"), eq("web"), any(), any()))
             .thenThrow(new HttpClientErrorException(HttpStatusCode.valueOf(401), "Unauthorized"));
 
         HevyConnection connection = new HevyConnection(userId, AuthType.OAUTH_CREDENTIALS, ConnectionStatus.CONNECTED, "hevy_u1");

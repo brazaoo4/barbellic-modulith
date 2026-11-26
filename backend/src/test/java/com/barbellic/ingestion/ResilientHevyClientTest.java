@@ -286,6 +286,36 @@ class ResilientHevyClientTest {
     }
 
     @Test
+    @DisplayName("fetchWorkouts (OAuth): advances offset by actual Hevy 5-per-page count to pull full workout history")
+    void fetchWorkouts_oauth_paginatesFivePerPageUntilEndOfHistory() {
+        String token = "valid_web_token";
+        String authHeader = "Bearer " + token;
+
+        when(hevyApiClient.getAccountWeb(authHeader, "shelobs_hevy_web"))
+            .thenReturn(new HevyWebAccountResponse("hevy_u1", "athlete_zero", "athlete@test.com"));
+
+        List<HevyWebWorkoutsResponse.HevyWebWorkout> page0 = java.util.stream.IntStream.range(0, 5)
+            .mapToObj(i -> new HevyWebWorkoutsResponse.HevyWebWorkout("w_" + i, "Push #" + i, 1793310000L - i * 86400L, null, List.of()))
+            .toList();
+        List<HevyWebWorkoutsResponse.HevyWebWorkout> page1 = java.util.stream.IntStream.range(5, 8)
+            .mapToObj(i -> new HevyWebWorkoutsResponse.HevyWebWorkout("w_" + i, "Pull #" + i, 1793310000L - i * 86400L, null, List.of()))
+            .toList();
+
+        when(hevyApiClient.getWorkoutsWeb(authHeader, "shelobs_hevy_web", "athlete_zero", 0))
+            .thenReturn(new HevyWebWorkoutsResponse(page0));
+        when(hevyApiClient.getWorkoutsWeb(authHeader, "shelobs_hevy_web", "athlete_zero", 5))
+            .thenReturn(new HevyWebWorkoutsResponse(page1));
+        when(hevyApiClient.getWorkoutsWeb(authHeader, "shelobs_hevy_web", "athlete_zero", 8))
+            .thenReturn(new HevyWebWorkoutsResponse(List.of()));
+
+        HevyWorkoutsResponse response = resilientHevyClient.fetchWorkouts(userId, token, AuthType.OAUTH_CREDENTIALS, null);
+
+        assertThat(response.workouts()).hasSize(8);
+        assertThat(response.workouts()).extracting(HevyWorkoutsResponse.HevyWorkout::id)
+            .containsExactly("w_0", "w_1", "w_2", "w_3", "w_4", "w_5", "w_6", "w_7");
+    }
+
+    @Test
     @DisplayName("SetType normalization: maps warmup, normal, failure, and dropset accurately")
     void setType_normalization_shouldMapAllTypesCorrectly() {
         assertThat(SetType.fromString("warmup")).isEqualTo(SetType.WARMUP);

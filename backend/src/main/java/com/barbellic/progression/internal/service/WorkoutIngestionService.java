@@ -53,7 +53,7 @@ public class WorkoutIngestionService {
                 event.startTime(),
                 event.endTime()
             ));
-        workout.applyMetadata(event.title(), event.startTime(), event.endTime());
+        workout.applyMetadata(event.title(), event.description(), event.startTime(), event.endTime());
 
         //remove old
         workout.getSets().clear();
@@ -70,6 +70,8 @@ public class WorkoutIngestionService {
                 event.userId(),
                 s.exerciseTemplateId(),
                 s.exerciseTitle(),
+                s.muscleGroup(),
+                s.equipmentCategory(),
                 resolvedTemplates
             );
             templatesById.putIfAbsent(template.getId(), template);
@@ -88,7 +90,10 @@ public class WorkoutIngestionService {
                 s.durationSeconds(),
                 toBigDecimal(s.distanceMeters()),
                 calculatedE1rm,
-                false
+                false,
+                s.exerciseNotes(),
+                s.supersetId(),
+                s.restSeconds()
             );
 
             workout.getSets().add(workoutSet);
@@ -179,6 +184,8 @@ public class WorkoutIngestionService {
         UUID userId,
         String hevyTemplateId,
         String title,
+        String muscleGroup,
+        String equipmentCategory,
         Map<String, ExerciseTemplate> cache
     ) {
         String key = (hevyTemplateId != null && !hevyTemplateId.isBlank())
@@ -188,12 +195,27 @@ public class WorkoutIngestionService {
         return cache.computeIfAbsent(key, k ->
             templateRepository.findByUserIdAndExerciseKey(userId, k)
                 .map(existing -> {
+                    boolean dirty = false;
                     if (hevyTemplateId != null && !existing.getTitle().equals(title)) {
                         existing.setTitle(title);
+                        dirty = true;
                     }
-                    return existing;
+                    if (muscleGroup != null && !muscleGroup.equals(existing.getMuscleGroup())) {
+                        existing.setMuscleGroup(muscleGroup);
+                        dirty = true;
+                    }
+                    if (equipmentCategory != null && !equipmentCategory.equals(existing.getEquipmentCategory())) {
+                        existing.setEquipmentCategory(equipmentCategory);
+                        dirty = true;
+                    }
+                    return dirty ? templateRepository.save(existing) : existing;
                 })
-                .orElseGet(() -> templateRepository.save(new ExerciseTemplate(userId, k, hevyTemplateId, title)))
+                .orElseGet(() -> {
+                    ExerciseTemplate created = new ExerciseTemplate(userId, k, hevyTemplateId, title);
+                    created.setMuscleGroup(muscleGroup);
+                    created.setEquipmentCategory(equipmentCategory);
+                    return templateRepository.save(created);
+                })
         );
     }
 

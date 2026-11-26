@@ -18,10 +18,15 @@ public record HevyWebWorkoutsResponse(
     public record HevyWebWorkout(
         String id,
         String name,
+        @Nullable String description,
         @JsonProperty("start_time") Long startTime,
         @JsonProperty("end_time") Long endTime,
         List<HevyWebExercise> exercises
-    ) {}
+    ) {
+        public HevyWebWorkout(String id, String name, Long startTime, Long endTime, List<HevyWebExercise> exercises) {
+            this(id, name, null, startTime, endTime, exercises);
+        }
+    }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record HevyWebExercise(
@@ -30,10 +35,26 @@ public record HevyWebWorkoutsResponse(
         String title,
         @JsonProperty("exercise_template_id") @Nullable String exerciseTemplateId,
         @JsonProperty("template_id") @Nullable String templateId,
+        @Nullable String notes,
+        @JsonProperty("superset_id") @Nullable Integer supersetId,
+        @JsonProperty("muscle_group") @Nullable String muscleGroup,
+        @JsonProperty("equipment_category") @Nullable String equipmentCategory,
+        @JsonProperty("rest_seconds") @Nullable Integer restSeconds,
         List<HevyWebSet> sets
     ) {
         public HevyWebExercise(String id, String title, List<HevyWebSet> sets) {
-            this(0, id, title, null, null, sets);
+            this(0, id, title, null, null, null, null, null, null, null, sets);
+        }
+
+        public HevyWebExercise(
+            @Nullable Integer index,
+            String id,
+            String title,
+            @Nullable String exerciseTemplateId,
+            @Nullable String templateId,
+            List<HevyWebSet> sets
+        ) {
+            this(index, id, title, exerciseTemplateId, templateId, null, null, null, null, null, sets);
         }
     }
 

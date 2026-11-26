@@ -29,6 +29,12 @@ public class ExerciseTemplate {
     @Column(nullable = false)
     private String title;
 
+    @Column(name = "muscle_group")
+    private String muscleGroup;
+
+    @Column(name = "equipment_category")
+    private String equipmentCategory;
+
     protected ExerciseTemplate() {}
 
     public ExerciseTemplate(UUID userId, String exerciseKey, String hevyTemplateId, String title) {
@@ -44,4 +50,8 @@ public class ExerciseTemplate {
     public String getHevyTemplateId() { return hevyTemplateId; }
     public String getTitle() { return title; }
     public void setTitle(String title) { this.title = title; }
+    public String getMuscleGroup() { return muscleGroup; }
+    public void setMuscleGroup(String muscleGroup) { this.muscleGroup = muscleGroup; }
+    public String getEquipmentCategory() { return equipmentCategory; }
+    public void setEquipmentCategory(String equipmentCategory) { this.equipmentCategory = equipmentCategory; }
 }

@@ -35,6 +35,9 @@ public class Workout {
     @Column(nullable = false)
     private String title;
 
+    @Column(columnDefinition = "TEXT")
+    private String description;
+
     @Column(name = "started_at", nullable = false)
     private Instant startedAt;
 
@@ -68,7 +71,12 @@ public class Workout {
     }
 
     public void applyMetadata(String title, Instant startedAt, Instant endedAt) {
+        applyMetadata(title, this.description, startedAt, endedAt);
+    }
+
+    public void applyMetadata(String title, String description, Instant startedAt, Instant endedAt) {
         this.title = title;
+        this.description = description;
         this.startedAt = startedAt;
         this.endedAt = endedAt;
     }
@@ -94,6 +102,7 @@ public class Workout {
     public UUID getUserId() { return userId; }
     public String getHevyWorkoutId() { return hevyWorkoutId; }
     public String getTitle() { return title; }
+    public String getDescription() { return description; }
     public Instant getStartedAt() { return startedAt; }
     public Instant getEndedAt() { return endedAt; }
     public BigDecimal getTotalVolumeKg() { return totalVolumeKg; }

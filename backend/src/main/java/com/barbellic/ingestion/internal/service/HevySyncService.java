@@ -92,7 +92,11 @@ public class HevySyncService {
 
         int count = 0;
         if (response != null && response.workouts() != null) {
-            for (var workout : response.workouts()) {
+            // Publish oldest -> newest so progression rolling baselines, trends, PRs, and coach 28d volume trends build chronologically.
+            List<HevyWorkoutsResponse.HevyWorkout> chronological = new ArrayList<>(response.workouts());
+            chronological.sort(java.util.Comparator.comparing(w -> Instant.parse(w.startTime())));
+
+            for (var workout : chronological) {
                 List<WorkoutSyncedEvent.SetData> sets = new ArrayList<>();
                 if (workout.sets() != null) {
                     for (var s : workout.sets()) {
@@ -106,7 +110,12 @@ public class HevySyncService {
                             s.reps(),
                             s.rpe(),
                             s.durationSeconds(),
-                            s.distanceMeters()
+                            s.distanceMeters(),
+                            s.exerciseNotes(),
+                            s.supersetId(),
+                            s.muscleGroup(),
+                            s.equipmentCategory(),
+                            s.restSeconds()
                         ));
                     }
                 }
@@ -115,6 +124,7 @@ public class HevySyncService {
                     userId,
                     workout.id(),
                     workout.title(),
+                    workout.description(),
                     Instant.parse(workout.startTime()),
                     workout.endTime() != null ? Instant.parse(workout.endTime()) : null,
                     sets
@@ -143,6 +153,7 @@ public class HevySyncService {
     public static String contentHash(HevyWorkoutsResponse.HevyWorkout w) {
         var canonical = new StringBuilder()
             .append(w.id()).append('|').append(w.title()).append('|')
+            .append(w.description()).append('|')
             .append(w.startTime()).append('|').append(w.endTime());
         if (w.sets() != null) {
             for (var s : w.sets()) {
@@ -156,7 +167,12 @@ public class HevySyncService {
                     .append(s.reps()).append(':')
                     .append(s.rpe()).append(':')
                     .append(s.durationSeconds()).append(':')
-                    .append(s.distanceMeters());
+                    .append(s.distanceMeters()).append(':')
+                    .append(s.exerciseNotes()).append(':')
+                    .append(s.supersetId()).append(':')
+                    .append(s.muscleGroup()).append(':')
+                    .append(s.equipmentCategory()).append(':')
+                    .append(s.restSeconds());
             }
         }
         try {

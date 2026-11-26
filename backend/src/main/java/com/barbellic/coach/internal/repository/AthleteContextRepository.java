@@ -20,4 +20,6 @@ public interface AthleteContextRepository extends MongoRepository<AthleteContext
         ReplyChannel sourceChannel,
         String externalMessageId
     );
+
+    void deleteByUserId(UUID userId);
 }

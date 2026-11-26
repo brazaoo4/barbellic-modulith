@@ -242,10 +242,16 @@ public class ProgressionDashboardService {
                 ))
                 .toList();
 
+            WorkoutSet firstSet = sets.getFirst();
             exercises.add(new WorkoutDetailResponse.WorkoutExerciseDetail(
                 key.exerciseId(),
                 exerciseTitle,
                 key.exerciseIndex(),
+                template != null ? template.getMuscleGroup() : null,
+                template != null ? template.getEquipmentCategory() : null,
+                firstSet.getExerciseNotes(),
+                firstSet.getSupersetId(),
+                firstSet.getRestSeconds(),
                 blockHasAnomalies,
                 overrideResolution,
                 setDetails
@@ -256,6 +262,7 @@ public class ProgressionDashboardService {
             workout.getId(),
             workout.getHevyWorkoutId(),
             workout.getTitle(),
+            workout.getDescription(),
             workout.getStartedAt(),
             workout.getEndedAt(),
             workout.getTotalVolumeKg().doubleValue(),

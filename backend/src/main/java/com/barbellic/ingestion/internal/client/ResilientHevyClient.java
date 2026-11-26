@@ -23,8 +23,9 @@ public class ResilientHevyClient {
 
     private static final Logger log = LoggerFactory.getLogger(ResilientHevyClient.class);
     private static final String WEB_API_KEY = "shelobs_hevy_web";
-    private static final int PAGE_SIZE = 10;
-    private static final int MAX_PAGES = 10;
+    private static final int PRO_PAGE_SIZE = 10;
+    private static final int MAX_WEB_PAGES = 200;
+    private static final int MAX_PRO_PAGES = 100;
 
     private final HevyApiClient hevyApiClient;
     private final HevyTokenService hevyTokenService;
@@ -68,10 +69,13 @@ public class ResilientHevyClient {
             return HevyWorkoutsResponse.empty();
         }
 
-        // 2. Paginate through workouts until we reach 'sinceInstant' or end of history
+        // 2. Paginate through workouts until we reach 'sinceInstant' or end of history.
+        // Note: Hevy's /user_workouts_paged returns 5 workouts per page (not 10), so always
+        // advance offset by the actual page size rather than assuming a fixed page size.
         List<HevyWorkoutsResponse.HevyWorkout> normalized = new ArrayList<>();
-        for (int page = 0; page < MAX_PAGES; page++) {
-            int offset = page * PAGE_SIZE;
+        java.util.Set<String> seenIds = new java.util.HashSet<>();
+        int offset = 0;
+        for (int page = 0; page < MAX_WEB_PAGES; page++) {
             HevyWebWorkoutsResponse webResponse;
             try {
                 webResponse = hevyApiClient.getWorkoutsWeb(authHeader, WEB_API_KEY, account.username(), offset);
@@ -84,6 +88,7 @@ public class ResilientHevyClient {
             }
 
             boolean reachedOldWorkouts = false;
+            int addedThisPage = 0;
             for (var w : webResponse.workouts()) {
                 Instant workoutStart = w.startTime() != null
                     ? Instant.ofEpochSecond(w.startTime())
@@ -94,6 +99,10 @@ public class ResilientHevyClient {
                     break;
                 }
 
+                if (w.id() != null && !seenIds.add(w.id())) {
+                    continue;
+                }
+
                 List<HevyWorkoutsResponse.HevySet> sets = normalizeSets(w);
                 String endTimeStr = w.endTime() != null
                     ? Instant.ofEpochSecond(w.endTime()).toString()
@@ -102,13 +111,16 @@ public class ResilientHevyClient {
                 normalized.add(new HevyWorkoutsResponse.HevyWorkout(
                     w.id(),
                     w.name() != null ? w.name() : "Workout",
+                    trimToNull(w.description()),
                     workoutStart.toString(),
                     endTimeStr,
                     sets
                 ));
+                addedThisPage++;
             }
 
-            if (reachedOldWorkouts || webResponse.workouts().size() < PAGE_SIZE) {
+            offset += webResponse.workouts().size();
+            if (reachedOldWorkouts || addedThisPage == 0) {
                 break;
             }
         }
@@ -121,10 +133,10 @@ public class ResilientHevyClient {
         int page = 1;
         int pageCount = 1;
 
-        while (page <= pageCount && page <= MAX_PAGES) {
+        while (page <= pageCount && page <= MAX_PRO_PAGES) {
             HevyProWorkoutsResponse proResponse;
             try {
-                proResponse = hevyApiClient.getWorkoutsPro(token, since, page, PAGE_SIZE);
+                proResponse = hevyApiClient.getWorkoutsPro(token, since, page, PRO_PAGE_SIZE);
             } catch (HttpClientErrorException.NotFound e) {
                 break; // Hevy returns 404 when offset/page is past the end
             }
@@ -150,13 +162,14 @@ public class ResilientHevyClient {
                 normalized.add(new HevyWorkoutsResponse.HevyWorkout(
                     w.id(),
                     w.title() != null ? w.title() : "Workout",
+                    trimToNull(w.description()),
                     workoutStart.toString(),
                     endTimeStr,
                     sets
                 ));
             }
 
-            if (reachedOldWorkouts || proResponse.workouts().size() < PAGE_SIZE) {
+            if (reachedOldWorkouts || proResponse.workouts().size() < PRO_PAGE_SIZE) {
                 break;
             }
 
@@ -172,6 +185,9 @@ public class ResilientHevyClient {
                 var e = w.exercises().get(eIdx);
                 int exerciseIndex = e.index() != null ? e.index() : eIdx;
                 String templateId = e.exerciseTemplateId() != null ? e.exerciseTemplateId() : e.templateId();
+                String exerciseNotes = trimToNull(e.notes());
+                String muscleGroup = trimToNull(e.muscleGroup());
+                String equipmentCategory = trimToNull(e.equipmentCategory());
                 if (e.sets() != null) {
                     for (var s : e.sets()) {
                         String rawType = s.setType() != null ? s.setType()
@@ -188,7 +204,12 @@ public class ResilientHevyClient {
                             s.reps(),
                             s.rpe(),
                             s.durationSeconds(),
-                            s.distanceMeters()
+                            s.distanceMeters(),
+                            exerciseNotes,
+                            e.supersetId(),
+                            muscleGroup,
+                            equipmentCategory,
+                            e.restSeconds()
                         ));
                     }
                 }
@@ -203,6 +224,7 @@ public class ResilientHevyClient {
             for (int eIdx = 0; eIdx < w.exercises().size(); eIdx++) {
                 var exercise = w.exercises().get(eIdx);
                 int exerciseIndex = exercise.index() != 0 ? exercise.index() : eIdx;
+                String exerciseNotes = trimToNull(exercise.notes());
                 if (exercise.sets() != null) {
                     for (var s : exercise.sets()) {
                         SetType setType = SetType.fromString(s.type());
@@ -216,13 +238,24 @@ public class ResilientHevyClient {
                             s.reps(),
                             s.rpe(),
                             s.durationSeconds(),
-                            s.distanceMeters()
+                            s.distanceMeters(),
+                            exerciseNotes,
+                            exercise.supersetId(),
+                            null,
+                            null,
+                            null
                         ));
                     }
                 }
             }
         }
         return sets;
+    }
+
+    private static @Nullable String trimToNull(@Nullable String value) {
+        if (value == null) return null;
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     private Instant parseInstant(@Nullable String timeStr) {

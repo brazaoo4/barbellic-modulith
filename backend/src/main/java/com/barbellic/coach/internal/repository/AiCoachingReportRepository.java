@@ -23,4 +23,6 @@ public interface AiCoachingReportRepository extends MongoRepository<AiCoachingRe
         + "{ 'workoutStartedAt': null, 'generatedAt': { '$gte': ?1, '$lte': ?2 } } "
         + "] }")
     List<AiCoachingReportDocument> findReportsForVolumeWindow(UUID userId, Instant from, Instant to);
+
+    void deleteByUserId(UUID userId);
 }

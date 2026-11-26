@@ -6,6 +6,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -42,6 +43,10 @@ public interface WorkoutRepository extends JpaRepository<Workout, UUID> {
 
     Optional<Workout> findByUserIdAndHevyWorkoutId(UUID userId, String hevyWorkoutId);
     Optional<Workout> findByIdAndUserId(UUID id, UUID userId);
+
+    @Modifying
+    @Query(value = "DELETE FROM workouts WHERE user_id = :userId", nativeQuery = true)
+    void deleteByUserId(@Param("userId") UUID userId);
 
     @EntityGraph(attributePaths = "sets")
     Optional<Workout> findDetailedByIdAndUserId(UUID id, UUID userId);

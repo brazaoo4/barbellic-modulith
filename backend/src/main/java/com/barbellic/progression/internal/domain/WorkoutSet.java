@@ -61,6 +61,15 @@ public class WorkoutSet {
     @Column(name = "is_anomaly", nullable = false)
     private boolean anomaly = false;
 
+    @Column(name = "exercise_notes", columnDefinition = "TEXT")
+    private String exerciseNotes;
+
+    @Column(name = "superset_id")
+    private Integer supersetId;
+
+    @Column(name = "rest_seconds")
+    private Integer restSeconds;
+
     protected WorkoutSet() {}
 
     public WorkoutSet(
@@ -77,6 +86,26 @@ public class WorkoutSet {
         BigDecimal calculatedE1rm,
         boolean anomaly
     ) {
+        this(workout, exerciseId, exerciseIndex, setIndex, setType, weightKg, reps, rpe, durationSec, distanceMeters, calculatedE1rm, anomaly, null, null, null);
+    }
+
+    public WorkoutSet(
+        Workout workout,
+        UUID exerciseId,
+        int exerciseIndex,
+        int setIndex,
+        SetType setType,
+        BigDecimal weightKg,
+        Integer reps,
+        BigDecimal rpe,
+        Integer durationSec,
+        BigDecimal distanceMeters,
+        BigDecimal calculatedE1rm,
+        boolean anomaly,
+        String exerciseNotes,
+        Integer supersetId,
+        Integer restSeconds
+    ) {
         this.workout = workout;
         this.exerciseId = exerciseId;
         this.exerciseIndex = exerciseIndex;
@@ -89,6 +118,9 @@ public class WorkoutSet {
         this.distanceMeters = distanceMeters;
         this.calculatedE1rm = calculatedE1rm;
         this.anomaly = anomaly;
+        this.exerciseNotes = exerciseNotes;
+        this.supersetId = supersetId;
+        this.restSeconds = restSeconds;
     }
 
     public UUID getId() { return id; }
@@ -105,4 +137,7 @@ public class WorkoutSet {
     public BigDecimal getCalculatedE1rm() { return calculatedE1rm; }
     public boolean isAnomaly() { return anomaly; }
     public void setAnomaly(boolean anomaly) { this.anomaly = anomaly; }
+    public String getExerciseNotes() { return exerciseNotes; }
+    public Integer getSupersetId() { return supersetId; }
+    public Integer getRestSeconds() { return restSeconds; }
 }
