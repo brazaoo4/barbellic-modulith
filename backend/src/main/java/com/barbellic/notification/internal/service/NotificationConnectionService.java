@@ -2,6 +2,7 @@ package com.barbellic.notification.internal.service;
 
 import com.barbellic.notification.internal.config.NotificationProperties;
 import com.barbellic.notification.internal.domain.ChannelType;
+import com.barbellic.notification.internal.domain.DiscordWebhookValidator;
 import com.barbellic.notification.internal.domain.NotificationConnection;
 import com.barbellic.notification.internal.repository.NotificationConnectionRepository;
 import com.barbellic.shared.crypto.AesGcmSecretEncryptor;
@@ -16,16 +17,12 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.regex.Pattern;
 
 @Service
 public class NotificationConnectionService {
 
     private static final Duration LINK_TOKEN_TTL = Duration.ofMinutes(10);
     private static final String TELEGRAM_LINK_KEY_PREFIX = "tg:link:";
-    private static final Pattern DISCORD_WEBHOOK_PATTERN = Pattern.compile(
-        "^https://(?:discord|discordapp)\\.com/api/webhooks/\\d{17,22}/[A-Za-z0-9_-]{40,120}/?$"
-    );
 
     private final SecureRandom secureRandom = new SecureRandom();
     private final AesGcmSecretEncryptor encryptor;
@@ -95,14 +92,7 @@ public class NotificationConnectionService {
 
     @Transactional
     public void configureDiscordWebhook(UUID userId, String webhookUrl) {
-        if (webhookUrl == null || webhookUrl.isBlank()) {
-            throw new IllegalArgumentException("Invalid Discord webhook URL");
-        }
-        String trimmed = webhookUrl.trim();
-        if (!DISCORD_WEBHOOK_PATTERN.matcher(trimmed).matches()) {
-            throw new IllegalArgumentException("Invalid Discord webhook URL");
-        }
-
+        String trimmed = DiscordWebhookValidator.validateAndNormalize(webhookUrl);
         String encryptedUrl = encryptor.encrypt(trimmed);
         upsertConnection(userId, ChannelType.DISCORD, encryptedUrl);
     }

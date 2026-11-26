@@ -17,6 +17,7 @@ public final class DiscordMessageFormatter {
     static final int MAX_FIELD_NAME_LENGTH = 256;
     static final int MAX_FIELD_VALUE_LENGTH = 1024;
     static final int MAX_FIELDS = 25;
+    static final int MAX_EMBED_TOTAL_CHARS = 6000;
 
     private static final String BOT_USERNAME = "Barbellic Coach";
     private static final int COLOR_GREEN = 3066993;   // 0x2ECC71
@@ -65,11 +66,20 @@ public final class DiscordMessageFormatter {
         int color = message.anomalies().isEmpty() ? COLOR_GREEN : COLOR_YELLOW;
         List<DiscordWebhookPayload.DiscordEmbed.DiscordField> cappedFields = fields.isEmpty()
             ? null
-            : fields.subList(0, Math.min(fields.size(), MAX_FIELDS));
+            : List.copyOf(fields.subList(0, Math.min(fields.size(), MAX_FIELDS)));
+
+        String title = truncate("Workout Coaching Report", MAX_TITLE_LENGTH);
+        int fieldsChars = cappedFields == null
+            ? 0
+            : cappedFields.stream().mapToInt(f -> f.name().length() + f.value().length()).sum();
+        int maxAllowedDescription = Math.min(
+            MAX_DESCRIPTION_LENGTH,
+            Math.max(0, MAX_EMBED_TOTAL_CHARS - title.length() - fieldsChars)
+        );
 
         var embed = new DiscordWebhookPayload.DiscordEmbed(
-            truncate("Workout Coaching Report", MAX_TITLE_LENGTH),
-            truncate(description, MAX_DESCRIPTION_LENGTH),
+            title,
+            truncate(description, maxAllowedDescription),
             color,
             cappedFields,
             message.generatedAt().toString()
@@ -78,9 +88,14 @@ public final class DiscordMessageFormatter {
     }
 
     public static DiscordWebhookPayload formatSystemAlert(String alertCode, String alertText) {
+        String title = truncate("System Alert: " + alertCode, MAX_TITLE_LENGTH);
+        int maxAllowedDescription = Math.min(
+            MAX_DESCRIPTION_LENGTH,
+            Math.max(0, MAX_EMBED_TOTAL_CHARS - title.length())
+        );
         var embed = new DiscordWebhookPayload.DiscordEmbed(
-            truncate("System Alert: " + alertCode, MAX_TITLE_LENGTH),
-            truncate(alertText, MAX_DESCRIPTION_LENGTH),
+            title,
+            truncate(alertText, maxAllowedDescription),
             COLOR_RED,
             null,
             Instant.now().toString()
@@ -89,11 +104,14 @@ public final class DiscordMessageFormatter {
     }
 
     private static String truncate(@Nullable String text, int maxLength) {
-        if (text == null) {
+        if (text == null || maxLength <= 0) {
             return "";
         }
         if (text.length() <= maxLength) {
             return text;
+        }
+        if (maxLength <= 3) {
+            return text.substring(0, maxLength);
         }
         return text.substring(0, maxLength - 3) + "...";
     }
