@@ -99,6 +99,9 @@
             <artifactId>playwright</artifactId>
             <version>1.63.0</version>
         </dependency>
+        <!-- Note: on Spring Boot 4.2.0, Resilience4j AOP @CircuitBreaker/@RateLimiter proxies and metrics auto-configure
+             cleanly, while Actuator health indicators skip due to Boot 4 HealthIndicator package relocation. Upgrade when
+             resilience4j-spring-boot4 GA is adopted. -->
         <dependency>
             <groupId>io.github.resilience4j</groupId>
             <artifactId>resilience4j-spring-boot3</artifactId>

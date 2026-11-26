@@ -4,6 +4,7 @@ import com.barbellic.ingestion.event.SetType;
 import com.barbellic.ingestion.internal.domain.AuthType;
 import com.barbellic.ingestion.internal.service.HevyReauthRequiredException;
 import com.barbellic.ingestion.internal.service.HevyTokenService;
+import com.barbellic.ingestion.internal.service.HevyUpstreamUnavailableException;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import io.github.resilience4j.ratelimiter.annotation.RateLimiter;
 import org.jspecify.annotations.Nullable;
@@ -244,6 +245,6 @@ public class ResilientHevyClient {
             throw reauthEx;
         }
         log.warn("Hevy API call fallback triggered for user {}: {}", userId, ex.getMessage());
-        return HevyWorkoutsResponse.empty();
+        throw new HevyUpstreamUnavailableException("Hevy upstream API is currently unavailable", ex);
     }
 }

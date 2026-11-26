@@ -94,7 +94,7 @@ playwright/.cache/
 blob-report/
 
 # ==========================================
-# Documentation (Local Only)
+# Documentation (Local Scratch Only)
 # ==========================================
-docs/
+docs/*.local.md
 

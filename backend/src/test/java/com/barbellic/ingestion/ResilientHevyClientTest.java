@@ -3,7 +3,9 @@ package com.barbellic.ingestion;
 import com.barbellic.ingestion.event.SetType;
 import com.barbellic.ingestion.internal.client.*;
 import com.barbellic.ingestion.internal.domain.AuthType;
+import com.barbellic.ingestion.internal.service.HevyReauthRequiredException;
 import com.barbellic.ingestion.internal.service.HevyTokenService;
+import com.barbellic.ingestion.internal.service.HevyUpstreamUnavailableException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -19,6 +21,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -293,5 +296,18 @@ class ResilientHevyClientTest {
         assertThat(SetType.fromString("drop_set")).isEqualTo(SetType.DROPSET);
         assertThat(SetType.fromString("unknown_type")).isEqualTo(SetType.UNKNOWN);
         assertThat(SetType.fromString(null)).isEqualTo(SetType.NORMAL);
+    }
+
+    @Test
+    @DisplayName("hevyFallback: rethrows HevyReauthRequiredException and throws HevyUpstreamUnavailableException otherwise")
+    void hevyFallback_rethrowsReauthAndThrowsUpstreamUnavailable() {
+        var reauth = new HevyReauthRequiredException("Session expired");
+        assertThatThrownBy(() -> resilientHevyClient.hevyFallback(userId, "tok", AuthType.OAUTH_CREDENTIALS, null, reauth))
+            .isSameAs(reauth);
+
+        var upstream = new RuntimeException("502 Bad Gateway");
+        assertThatThrownBy(() -> resilientHevyClient.hevyFallback(userId, "tok", AuthType.PRO_API_KEY, null, upstream))
+            .isInstanceOf(HevyUpstreamUnavailableException.class)
+            .hasCause(upstream);
     }
 }

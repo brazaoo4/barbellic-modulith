@@ -8,6 +8,7 @@ import com.barbellic.ingestion.internal.domain.HevyConnection;
 import com.barbellic.ingestion.internal.service.ConnectionService;
 import com.barbellic.ingestion.internal.service.HevySyncCoordinator;
 import com.barbellic.ingestion.internal.service.HevySyncService;
+import com.barbellic.ingestion.internal.service.HevyUpstreamUnavailableException;
 import com.barbellic.ingestion.internal.strategy.CsvImportAuth;
 import com.barbellic.ingestion.internal.strategy.HevyAuthStrategy;
 import com.barbellic.ingestion.internal.strategy.OAuthCredentialAuth;
@@ -105,8 +106,12 @@ public class HevyConnectionController {
     public ResponseEntity<HevySyncService.SyncResult> syncWorkouts(
         @CurrentUser AuthenticatedUser user
     ) {
-        HevySyncService.SyncResult result = hevySyncCoordinator.syncUserWorkouts(user.userId());
-        return ResponseEntity.ok(result);
+        try {
+            HevySyncService.SyncResult result = hevySyncCoordinator.syncUserWorkouts(user.userId());
+            return ResponseEntity.ok(result);
+        } catch (HevyUpstreamUnavailableException ex) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage(), ex);
+        }
     }
 
     @DeleteMapping

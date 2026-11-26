@@ -7,6 +7,7 @@ import com.barbellic.ingestion.internal.domain.*;
 import com.barbellic.ingestion.internal.repository.HevyConnectionRepository;
 import com.barbellic.ingestion.internal.repository.HevyWorkoutSyncDataRepository;
 import com.barbellic.ingestion.internal.service.HevySyncService;
+import com.barbellic.ingestion.internal.service.HevyUpstreamUnavailableException;
 import com.barbellic.shared.crypto.AesGcmSecretEncryptor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -190,5 +191,24 @@ class HevySyncServiceTest {
         assertThat(result.workoutsSynced()).isEqualTo(0);
         verifyNoInteractions(eventPublisher);
         verify(connectionRepository).save(connection);
+    }
+
+    @Test
+    @DisplayName("syncUserWorkouts: does not advance lastSyncedAt when Hevy upstream fails")
+    void syncUserWorkouts_whenUpstreamUnavailable_shouldNotAdvanceLastSyncedAt() {
+        HevyConnection connection = new HevyConnection(userId, AuthType.PRO_API_KEY, ConnectionStatus.CONNECTED, "hevy_u1");
+        when(connectionRepository.findByUserId(userId)).thenReturn(Optional.of(connection));
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get("auth:hevy:token:" + userId)).thenReturn("enc_pro_key");
+        when(encryptor.decrypt("enc_pro_key")).thenReturn("plain_pro_key");
+        when(resilientHevyClient.fetchWorkouts(eq(userId), eq("plain_pro_key"), eq(AuthType.PRO_API_KEY), isNull()))
+            .thenThrow(new HevyUpstreamUnavailableException("Hevy outage", new RuntimeException("503")));
+
+        assertThatThrownBy(() -> syncService.syncUserWorkouts(userId))
+            .isInstanceOf(HevyUpstreamUnavailableException.class);
+
+        assertThat(connection.getLastSyncedAt()).isNull();
+        verify(connectionRepository, never()).save(any());
+        verifyNoInteractions(eventPublisher);
     }
 }
