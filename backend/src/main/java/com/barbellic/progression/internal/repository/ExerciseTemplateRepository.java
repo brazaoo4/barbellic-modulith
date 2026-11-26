@@ -8,4 +8,5 @@ import java.util.UUID;
 
 public interface ExerciseTemplateRepository extends JpaRepository<ExerciseTemplate, UUID> {
     Optional<ExerciseTemplate> findByUserIdAndExerciseKey(UUID userId, String exerciseKey);
+    Optional<ExerciseTemplate> findByIdAndUserId(UUID id, UUID userId);
 }

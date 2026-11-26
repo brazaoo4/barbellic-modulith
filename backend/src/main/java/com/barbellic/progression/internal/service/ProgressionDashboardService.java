@@ -3,9 +3,14 @@ package com.barbellic.progression.internal.service;
 import com.barbellic.ingestion.event.SetType;
 import com.barbellic.progression.internal.domain.*;
 import com.barbellic.progression.internal.dto.DashboardResponse;
+import com.barbellic.progression.internal.dto.WorkoutDetailResponse;
+import com.barbellic.progression.internal.dto.WorkoutListPageResponse;
 import com.barbellic.progression.internal.repository.*;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -18,9 +23,11 @@ import tools.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -28,7 +35,10 @@ import java.util.stream.Collectors;
 @Service
 public class ProgressionDashboardService {
     private static final Duration CACHE_TTL = Duration.ofMinutes(5);
+    private static final int MAX_PAGE_SIZE = 50;
     private static final Logger log = LoggerFactory.getLogger(ProgressionDashboardService.class);
+
+    private record ExerciseBlockKey(int exerciseIndex, UUID exerciseId) {}
 
 
     private final WorkoutRepository workoutRepository;
@@ -116,6 +126,149 @@ public class ProgressionDashboardService {
 
         redisTemplate.opsForValue().set(cacheKey, objectMapper.writeValueAsString(response), CACHE_TTL);
         return response;
+    }
+
+    @Transactional(readOnly = true)
+    public WorkoutListPageResponse listWorkouts(UUID userId, int page, int size, @Nullable Boolean hasAnomalies) {
+        int clampedPage = Math.max(0, page);
+        int clampedSize = Math.clamp(size, 1, MAX_PAGE_SIZE);
+        PageRequest pageable = PageRequest.of(clampedPage, clampedSize);
+
+        Page<WorkoutRepository.WorkoutSummaryProjection> results = hasAnomalies == null
+            ? workoutRepository.findWorkoutSummaries(userId, pageable)
+            : workoutRepository.findWorkoutSummariesByAnomalyState(userId, hasAnomalies, pageable);
+
+        List<WorkoutListPageResponse.WorkoutSummaryItem> items = results.getContent().stream()
+            .map(row -> new WorkoutListPageResponse.WorkoutSummaryItem(
+                row.getWorkoutId(),
+                row.getTitle(),
+                row.getStartedAt(),
+                row.getEndedAt(),
+                row.getTotalVolumeKg().doubleValue(),
+                row.getTotalSets(),
+                row.getExerciseCount(),
+                row.isHasAnomalies()
+            ))
+            .toList();
+
+        return new WorkoutListPageResponse(
+            items,
+            results.getNumber(),
+            results.getSize(),
+            results.getTotalElements(),
+            results.getTotalPages(),
+            results.hasNext()
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public WorkoutDetailResponse getWorkoutDetail(UUID userId, UUID workoutId) {
+        Workout workout = workoutRepository.findDetailedByIdAndUserId(workoutId, userId)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Workout not found"));
+
+        List<WorkoutSet> orderedSets = workout.getSets().stream()
+            .sorted(Comparator.comparingInt(WorkoutSet::getExerciseIndex).thenComparingInt(WorkoutSet::getSetIndex))
+            .toList();
+
+        List<UUID> distinctExerciseIds = orderedSets.stream()
+            .map(WorkoutSet::getExerciseId)
+            .distinct()
+            .toList();
+
+        Map<UUID, ExerciseTemplate> templatesById = distinctExerciseIds.isEmpty()
+            ? Map.of()
+            : templateRepository.findAllById(distinctExerciseIds).stream()
+                .collect(Collectors.toMap(ExerciseTemplate::getId, Function.identity()));
+
+        Map<String, AnomalyResolution> overridesByKey = overrideRepository
+            .findByIdUserIdAndIdHevyWorkoutId(userId, workout.getHevyWorkoutId())
+            .stream()
+            .collect(Collectors.toMap(
+                o -> o.getId().getExerciseKey(),
+                WorkoutAnomalyOverride::getResolution,
+                (a, _) -> a
+            ));
+
+        Map<ExerciseBlockKey, List<WorkoutSet>> grouped = new LinkedHashMap<>();
+        for (WorkoutSet set : orderedSets) {
+            grouped.computeIfAbsent(
+                new ExerciseBlockKey(set.getExerciseIndex(), set.getExerciseId()),
+                _ -> new ArrayList<>()
+            ).add(set);
+        }
+
+        List<WorkoutDetailResponse.WorkoutExerciseDetail> exercises = new ArrayList<>(grouped.size());
+        boolean workoutHasAnomalies = false;
+
+        for (var entry : grouped.entrySet()) {
+            ExerciseBlockKey key = entry.getKey();
+            List<WorkoutSet> sets = entry.getValue();
+            ExerciseTemplate template = templatesById.get(key.exerciseId());
+            String exerciseTitle = template != null ? template.getTitle() : "Unknown Exercise";
+            AnomalyResolution overrideResolution = template != null
+                ? overridesByKey.get(template.getExerciseKey())
+                : null;
+
+            boolean blockHasAnomalies = sets.stream().anyMatch(WorkoutSet::isAnomaly);
+            if (blockHasAnomalies) {
+                workoutHasAnomalies = true;
+            }
+
+            List<WorkoutDetailResponse.WorkoutSetDetail> setDetails = sets.stream()
+                .map(s -> new WorkoutDetailResponse.WorkoutSetDetail(
+                    s.getId(),
+                    s.getExerciseId(),
+                    exerciseTitle,
+                    s.getExerciseIndex(),
+                    s.getSetIndex(),
+                    s.getSetType(),
+                    s.getWeightKg() != null ? s.getWeightKg().doubleValue() : null,
+                    s.getReps(),
+                    s.getRpe() != null ? s.getRpe().doubleValue() : null,
+                    s.getDurationSec(),
+                    s.getDistanceMeters() != null ? s.getDistanceMeters().doubleValue() : null,
+                    s.getCalculatedE1rm() != null ? s.getCalculatedE1rm().doubleValue() : null,
+                    s.isAnomaly()
+                ))
+                .toList();
+
+            exercises.add(new WorkoutDetailResponse.WorkoutExerciseDetail(
+                key.exerciseId(),
+                exerciseTitle,
+                key.exerciseIndex(),
+                blockHasAnomalies,
+                overrideResolution,
+                setDetails
+            ));
+        }
+
+        return new WorkoutDetailResponse(
+            workout.getId(),
+            workout.getHevyWorkoutId(),
+            workout.getTitle(),
+            workout.getStartedAt(),
+            workout.getEndedAt(),
+            workout.getTotalVolumeKg().doubleValue(),
+            workoutHasAnomalies,
+            exercises
+        );
+    }
+
+    @Transactional
+    public void toggleWorkoutExerciseAnomaly(UUID userId, UUID workoutId, UUID exerciseId, boolean anomaly) {
+        Workout workout = workoutRepository.findDetailedByIdAndUserId(workoutId, userId)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Workout not found"));
+
+        ExerciseTemplate template = templateRepository.findByIdAndUserId(exerciseId, userId)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Exercise template not found"));
+
+        boolean hasMatchingSet = workout.getSets().stream()
+            .anyMatch(s -> s.getExerciseId().equals(exerciseId));
+        if (!hasMatchingSet) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Exercise not found in workout");
+        }
+
+        applyExerciseAnomaly(workout, userId, template, anomaly);
     }
 
     @Transactional
