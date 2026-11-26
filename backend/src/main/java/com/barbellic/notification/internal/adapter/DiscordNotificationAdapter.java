@@ -47,6 +47,9 @@ public class DiscordNotificationAdapter implements NotificationChannelPort {
     }
 
     private void postWebhook(String destination, DiscordWebhookPayload payload) {
+        if (destination == null || destination.isBlank()) {
+            throw new IllegalArgumentException("Discord webhook URL must not be blank");
+        }
         restClient.post()
             .uri(URI.create(destination))
             .contentType(MediaType.APPLICATION_JSON)

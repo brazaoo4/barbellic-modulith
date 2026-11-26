@@ -3,7 +3,6 @@ package com.barbellic.notification.internal.adapter;
 import com.barbellic.coach.event.CoachReportReadyEvent;
 import com.barbellic.notification.internal.domain.DiscordWebhookPayload;
 import com.barbellic.notification.internal.domain.FormattedCoachMessage;
-import com.fasterxml.jackson.annotation.JsonInclude;
 import org.jspecify.annotations.Nullable;
 
 import java.time.Instant;
