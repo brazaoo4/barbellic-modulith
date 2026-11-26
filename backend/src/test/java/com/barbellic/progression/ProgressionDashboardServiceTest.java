@@ -222,4 +222,111 @@ class ProgressionDashboardServiceTest {
 
         verifyNoInteractions(overrideRepository, progressionAnalyzer, redisTemplate);
     }
+
+    @Test
+    @DisplayName("resolveWorkoutExerciseAnomaly: confirmedAnomaly=false clears working sets, saves CONFIRMED_REAL, recomputes, and evicts cache")
+    void resolveWorkoutExerciseAnomaly_confirmedReal_updatesWorkingSetsAndEvictsCache() {
+        UUID workoutId = UUID.randomUUID();
+        UUID exerciseId = UUID.randomUUID();
+        UUID otherExerciseId = UUID.randomUUID();
+
+        Workout workout = new Workout(userA, "w_200", "Push Day", Instant.parse("2026-11-22T10:00:00Z"), null);
+        ReflectionTestUtils.setField(workout, "id", workoutId);
+
+        WorkoutSet workingSet1 = new WorkoutSet(
+            workout, exerciseId, 0, 0, SetType.NORMAL,
+            new BigDecimal("100.00"), 5, null, null, null, new BigDecimal("112.50"), true
+        );
+        WorkoutSet workingSet2 = new WorkoutSet(
+            workout, exerciseId, 0, 1, SetType.NORMAL,
+            new BigDecimal("95.00"), 5, null, null, null, new BigDecimal("106.88"), true
+        );
+        WorkoutSet warmupSet = new WorkoutSet(
+            workout, exerciseId, 0, 2, SetType.WARMUP,
+            new BigDecimal("40.00"), 8, null, null, null, new BigDecimal("50.00"), true
+        );
+        WorkoutSet otherExerciseSet = new WorkoutSet(
+            workout, otherExerciseId, 1, 0, SetType.NORMAL,
+            new BigDecimal("80.00"), 8, null, null, null, new BigDecimal("101.33"), true
+        );
+        workout.getSets().addAll(List.of(workingSet1, workingSet2, warmupSet, otherExerciseSet));
+
+        ExerciseTemplate template = new ExerciseTemplate(userA, "tpl_bench", "tpl_bench", "Bench Press");
+        ReflectionTestUtils.setField(template, "id", exerciseId);
+
+        when(workoutRepository.findById(workoutId)).thenReturn(Optional.of(workout));
+        when(templateRepository.findById(exerciseId)).thenReturn(Optional.of(template));
+        when(overrideRepository.findById(new WorkoutAnomalyOverrideId(userA, "w_200", "tpl_bench")))
+            .thenReturn(Optional.empty());
+
+        dashboardService.resolveWorkoutExerciseAnomaly(userA, workoutId, exerciseId, false);
+
+        assertThat(workingSet1.isAnomaly()).isFalse();
+        assertThat(workingSet2.isAnomaly()).isFalse();
+        assertThat(warmupSet.isAnomaly()).isTrue();
+        assertThat(otherExerciseSet.isAnomaly()).isTrue();
+        verify(workoutRepository).saveAndFlush(workout);
+
+        ArgumentCaptor<WorkoutAnomalyOverride> overrideCaptor = ArgumentCaptor.forClass(WorkoutAnomalyOverride.class);
+        verify(overrideRepository).save(overrideCaptor.capture());
+        assertThat(overrideCaptor.getValue().getResolution()).isEqualTo(AnomalyResolution.CONFIRMED_REAL);
+
+        verify(progressionAnalyzer).recomputeExercise(userA, exerciseId, "Bench Press", null);
+        verify(redisTemplate).delete("cache:dashboard:" + userA);
+    }
+
+    @Test
+    @DisplayName("resolveWorkoutExerciseAnomaly: confirmedAnomaly=true marks working sets and saves CONFIRMED_ANOMALY")
+    void resolveWorkoutExerciseAnomaly_confirmedAnomaly_marksWorkingSets() {
+        UUID workoutId = UUID.randomUUID();
+        UUID exerciseId = UUID.randomUUID();
+
+        Workout workout = new Workout(userA, "w_201", "Pull Day", Instant.parse("2026-11-23T10:00:00Z"), null);
+        ReflectionTestUtils.setField(workout, "id", workoutId);
+        WorkoutSet workingSet = new WorkoutSet(
+            workout, exerciseId, 0, 0, SetType.NORMAL,
+            new BigDecimal("180.00"), 5, null, null, null, new BigDecimal("202.50"), false
+        );
+        workout.getSets().add(workingSet);
+
+        ExerciseTemplate template = new ExerciseTemplate(userA, "tpl_row", "tpl_row", "Cable Row");
+        ReflectionTestUtils.setField(template, "id", exerciseId);
+
+        when(workoutRepository.findById(workoutId)).thenReturn(Optional.of(workout));
+        when(templateRepository.findById(exerciseId)).thenReturn(Optional.of(template));
+        when(overrideRepository.findById(new WorkoutAnomalyOverrideId(userA, "w_201", "tpl_row")))
+            .thenReturn(Optional.empty());
+
+        dashboardService.resolveWorkoutExerciseAnomaly(userA, workoutId, exerciseId, true);
+
+        assertThat(workingSet.isAnomaly()).isTrue();
+        ArgumentCaptor<WorkoutAnomalyOverride> overrideCaptor = ArgumentCaptor.forClass(WorkoutAnomalyOverride.class);
+        verify(overrideRepository).save(overrideCaptor.capture());
+        assertThat(overrideCaptor.getValue().getResolution()).isEqualTo(AnomalyResolution.CONFIRMED_ANOMALY);
+        verify(progressionAnalyzer).recomputeExercise(userA, exerciseId, "Cable Row", null);
+        verify(redisTemplate).delete("cache:dashboard:" + userA);
+    }
+
+    @Test
+    @DisplayName("resolveWorkoutExerciseAnomaly: cross-tenant workoutId is ignored without mutating data")
+    void resolveWorkoutExerciseAnomaly_crossTenantWorkout_isIgnoredSafely() {
+        UUID workoutId = UUID.randomUUID();
+        UUID exerciseId = UUID.randomUUID();
+
+        Workout userAWorkout = new Workout(userA, "w_202", "Leg Day", Instant.parse("2026-11-24T10:00:00Z"), null);
+        ReflectionTestUtils.setField(userAWorkout, "id", workoutId);
+        WorkoutSet workingSet = new WorkoutSet(
+            userAWorkout, exerciseId, 0, 0, SetType.NORMAL,
+            new BigDecimal("140.00"), 5, null, null, null, new BigDecimal("157.50"), true
+        );
+        userAWorkout.getSets().add(workingSet);
+
+        when(workoutRepository.findById(workoutId)).thenReturn(Optional.of(userAWorkout));
+
+        dashboardService.resolveWorkoutExerciseAnomaly(userB, workoutId, exerciseId, false);
+
+        assertThat(workingSet.isAnomaly()).isTrue();
+        verify(workoutRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(templateRepository, overrideRepository, progressionAnalyzer, redisTemplate);
+    }
 }
