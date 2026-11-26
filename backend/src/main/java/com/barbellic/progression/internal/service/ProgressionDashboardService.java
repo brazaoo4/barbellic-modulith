@@ -1,9 +1,12 @@
 package com.barbellic.progression.internal.service;
 
 import com.barbellic.ingestion.event.SetType;
+import com.barbellic.notification.internal.service.NotificationRouterService;
 import com.barbellic.progression.internal.domain.*;
 import com.barbellic.progression.internal.dto.DashboardResponse;
 import com.barbellic.progression.internal.repository.*;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -16,6 +19,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -23,6 +27,8 @@ import java.util.stream.Collectors;
 @Service
 public class ProgressionDashboardService {
     private static final Duration CACHE_TTL = Duration.ofMinutes(5);
+    private static final Logger log = LoggerFactory.getLogger(ProgressionDashboardService.class);
+
 
     private final WorkoutRepository workoutRepository;
     private final WorkoutSetRepository workoutSetRepository;
@@ -144,6 +150,55 @@ public class ProgressionDashboardService {
         overrideRepository.save(override);
 
         progressionAnalyzer.recomputeExercise(userId, set.getExerciseId(), template.getTitle(), null);
+        redisTemplate.delete("cache:dashboard:" + userId);
+    }
+
+    @Transactional
+    public void resolveWorkoutExerciseAnomaly(
+        UUID userId,
+        UUID workoutId,
+        UUID exerciseId,
+        boolean confirmedAnomaly
+    ) {
+        Workout workout = workoutRepository.findById(workoutId).orElse(null);
+        if (workout == null || !userId.equals(workout.getUserId())) {
+            log.warn(
+                "Ignoring anomaly feedback for missing or unauthorized workoutId={} userId={}",
+                workoutId, userId
+            );
+            return;
+        }
+        ExerciseTemplate template = templateRepository.findById(exerciseId).orElse(null);
+        if (template == null) {
+            log.warn(
+                "Ignoring anomaly feedback for missing exerciseId={} userId={}",
+                exerciseId, userId
+            );
+            return;
+        }
+        for (WorkoutSet set : workout.getSets()) {
+            if (set.getExerciseId().equals(exerciseId)
+                && set.getSetType() != SetType.WARMUP
+                && set.getCalculatedE1rm() != null) {
+                set.setAnomaly(confirmedAnomaly);
+            }
+        }
+        workoutRepository.saveAndFlush(workout);
+
+        var overrideId = new WorkoutAnomalyOverrideId(
+            userId,
+            workout.getHevyWorkoutId(),
+            template.getExerciseKey()
+        );
+        AnomalyResolution resolution = confirmedAnomaly
+            ? AnomalyResolution.CONFIRMED_ANOMALY
+            : AnomalyResolution.CONFIRMED_REAL;
+
+        WorkoutAnomalyOverride anomalyOverride = overrideRepository.findById(overrideId)
+            .orElseGet(() -> new WorkoutAnomalyOverride(overrideId, resolution));
+        anomalyOverride.setResolution(resolution);
+        overrideRepository.save(anomalyOverride);
+        progressionAnalyzer.recomputeExercise(userId, exerciseId, template.getTitle(), null);
         redisTemplate.delete("cache:dashboard:" + userId);
     }
 }

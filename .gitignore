@@ -13,6 +13,8 @@ Thumbs.db
 *.pem
 keys/
 backend/keys/
+postman
+.postman
 
 # ==========================================
 # Root Infrastructure & Local Volumes
