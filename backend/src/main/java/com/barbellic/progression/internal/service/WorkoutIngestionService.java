@@ -63,7 +63,6 @@ public class WorkoutIngestionService {
         Map<String, ExerciseTemplate> resolvedTemplates = new HashMap<>();
         Map<UUID, ExerciseTemplate> templatesById = new LinkedHashMap<>();
         Map<UUID, List<WorkoutSet>> setsByExercise = new LinkedHashMap<>();
-        BigDecimal totalVolume = BigDecimal.ZERO;
 
         //insert new sets and group by exerciseId
         for (var s : event.sets()) {
@@ -94,10 +93,6 @@ public class WorkoutIngestionService {
 
             workout.getSets().add(workoutSet);
             setsByExercise.computeIfAbsent(template.getId(), _ -> new ArrayList<>()).add(workoutSet);
-
-            if (s.setType() != SetType.WARMUP && s.weightKg() != null && s.reps() != null) {
-                totalVolume = totalVolume.add(BigDecimal.valueOf(s.weightKg() * s.reps()));
-            }
         }
 
         //run statistical outlier check once per exercise using the session's top working set
@@ -128,7 +123,7 @@ public class WorkoutIngestionService {
 
                 if (assessment.isPresent()) {
                     for (WorkoutSet ws : exerciseSets) {
-                        if (ws.getSetType() != SetType.WARMUP && ws.getCalculatedE1rm() != null) {
+                        if (ws.getSetType() != SetType.WARMUP) {
                             ws.setAnomaly(true);
                         }
                     }
@@ -155,8 +150,8 @@ public class WorkoutIngestionService {
                 .ifPresent(best -> currentNonAnomalousBestByExercise.put(exerciseId, best));
         }
 
-        // 4) Flush workout + sets so ProgressionAnalyzer's native SQL sees them, then recompute & publish
-        workout.setTotalVolumeKg(totalVolume);
+        // 4) Recompute clean working volume excluding anomalous sets, flush for native SQL, then recompute & publish
+        workout.recalculateCleanVolumeKg();
         workoutRepository.saveAndFlush(workout);
 
         progressionAnalyzer.recomputeAndPublish(

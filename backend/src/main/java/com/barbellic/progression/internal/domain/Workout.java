@@ -1,5 +1,6 @@
 package com.barbellic.progression.internal.domain;
 
+import com.barbellic.ingestion.event.SetType;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -70,6 +71,23 @@ public class Workout {
         this.title = title;
         this.startedAt = startedAt;
         this.endedAt = endedAt;
+    }
+
+    /**
+     * Recomputes total working volume excluding warmup sets and flagged anomalies.
+     */
+    public BigDecimal recalculateCleanVolumeKg() {
+        BigDecimal total = BigDecimal.ZERO;
+        for (WorkoutSet set : sets) {
+            if (set.getSetType() != SetType.WARMUP
+                && !set.isAnomaly()
+                && set.getWeightKg() != null
+                && set.getReps() != null) {
+                total = total.add(set.getWeightKg().multiply(BigDecimal.valueOf(set.getReps())));
+            }
+        }
+        this.totalVolumeKg = total;
+        return total;
     }
 
     public UUID getId() { return id; }

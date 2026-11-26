@@ -172,11 +172,15 @@ class ProgressionDashboardServiceTest {
             workout, exerciseId, 0, 1, SetType.NORMAL,
             new BigDecimal("130.00"), 5, null, null, null, new BigDecimal("146.25"), true
         );
+        WorkoutSet highRepWorkingSet = new WorkoutSet(
+            workout, exerciseId, 0, 2, SetType.NORMAL,
+            new BigDecimal("80.00"), 15, null, null, null, null, true
+        );
         WorkoutSet warmupSet = new WorkoutSet(
-            workout, exerciseId, 0, 2, SetType.WARMUP,
+            workout, exerciseId, 0, 3, SetType.WARMUP,
             new BigDecimal("60.00"), 5, null, null, null, null, false
         );
-        workout.getSets().addAll(List.of(set, siblingWorkingSet, warmupSet));
+        workout.getSets().addAll(List.of(set, siblingWorkingSet, highRepWorkingSet, warmupSet));
         ReflectionTestUtils.setField(set, "id", setId);
 
         ExerciseTemplate template = new ExerciseTemplate(userA, "tpl_squat", "tpl_squat", "Squat");
@@ -193,8 +197,10 @@ class ProgressionDashboardServiceTest {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
         assertThat(set.isAnomaly()).isFalse();
         assertThat(siblingWorkingSet.isAnomaly()).isFalse();
+        assertThat(highRepWorkingSet.isAnomaly()).isFalse();
         assertThat(warmupSet.isAnomaly()).isFalse();
-        verify(workoutSetRepository).saveAndFlush(set);
+        assertThat(workout.getTotalVolumeKg()).isEqualByComparingTo("2550.00");
+        verify(workoutRepository).saveAndFlush(workout);
 
         ArgumentCaptor<WorkoutAnomalyOverride> overrideCaptor = ArgumentCaptor.forClass(WorkoutAnomalyOverride.class);
         verify(overrideRepository).save(overrideCaptor.capture());
@@ -265,6 +271,7 @@ class ProgressionDashboardServiceTest {
         assertThat(workingSet2.isAnomaly()).isFalse();
         assertThat(warmupSet.isAnomaly()).isTrue();
         assertThat(otherExerciseSet.isAnomaly()).isTrue();
+        assertThat(workout.getTotalVolumeKg()).isEqualByComparingTo("975.00");
         verify(workoutRepository).saveAndFlush(workout);
 
         ArgumentCaptor<WorkoutAnomalyOverride> overrideCaptor = ArgumentCaptor.forClass(WorkoutAnomalyOverride.class);
@@ -300,6 +307,7 @@ class ProgressionDashboardServiceTest {
         dashboardService.resolveWorkoutExerciseAnomaly(userA, workoutId, exerciseId, true);
 
         assertThat(workingSet.isAnomaly()).isTrue();
+        assertThat(workout.getTotalVolumeKg()).isEqualByComparingTo("0.00");
         ArgumentCaptor<WorkoutAnomalyOverride> overrideCaptor = ArgumentCaptor.forClass(WorkoutAnomalyOverride.class);
         verify(overrideRepository).save(overrideCaptor.capture());
         assertThat(overrideCaptor.getValue().getResolution()).isEqualTo(AnomalyResolution.CONFIRMED_ANOMALY);
@@ -328,5 +336,37 @@ class ProgressionDashboardServiceTest {
         assertThat(workingSet.isAnomaly()).isTrue();
         verify(workoutRepository, never()).saveAndFlush(any());
         verifyNoInteractions(templateRepository, overrideRepository, progressionAnalyzer, redisTemplate);
+    }
+
+    @Test
+    @DisplayName("resolveWorkoutExerciseAnomaly: cross-tenant templateId or missing exercise in workout is ignored safely")
+    void resolveWorkoutExerciseAnomaly_crossTenantTemplateOrMissingExercise_isIgnoredSafely() {
+        UUID workoutId = UUID.randomUUID();
+        UUID exerciseId = UUID.randomUUID();
+
+        Workout userAWorkout = new Workout(userA, "w_203", "Push Day", Instant.parse("2026-11-24T10:00:00Z"), null);
+        ReflectionTestUtils.setField(userAWorkout, "id", workoutId);
+        WorkoutSet workingSet = new WorkoutSet(
+            userAWorkout, UUID.randomUUID(), 0, 0, SetType.NORMAL,
+            new BigDecimal("100.00"), 5, null, null, null, new BigDecimal("112.50"), false
+        );
+        userAWorkout.getSets().add(workingSet);
+
+        ExerciseTemplate userBTemplate = new ExerciseTemplate(userB, "tpl_other", "tpl_other", "Bench Press");
+        ReflectionTestUtils.setField(userBTemplate, "id", exerciseId);
+
+        when(workoutRepository.findById(workoutId)).thenReturn(Optional.of(userAWorkout));
+        when(templateRepository.findById(exerciseId)).thenReturn(Optional.of(userBTemplate));
+
+        dashboardService.resolveWorkoutExerciseAnomaly(userA, workoutId, exerciseId, true);
+
+        ExerciseTemplate userATemplateAbsent = new ExerciseTemplate(userA, "tpl_absent", "tpl_absent", "Absent");
+        ReflectionTestUtils.setField(userATemplateAbsent, "id", exerciseId);
+        when(templateRepository.findById(exerciseId)).thenReturn(Optional.of(userATemplateAbsent));
+
+        dashboardService.resolveWorkoutExerciseAnomaly(userA, workoutId, exerciseId, true);
+
+        verify(workoutRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(overrideRepository, progressionAnalyzer, redisTemplate);
     }
 }

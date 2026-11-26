@@ -195,8 +195,8 @@ class WorkoutIngestionServiceTest {
         assertThat(sets.get(1).isAnomaly()).isTrue();
         assertThat(sets.get(2).isAnomaly()).isTrue();
         assertThat(sets.get(3).isAnomaly()).isTrue();
-        // Total volume excludes warmup: 80*1 + 70*5 + 50*10 = 930
-        assertThat(workoutCaptor.getValue().getTotalVolumeKg()).isEqualByComparingTo("930.0");
+        // Anomalous exercise sets are excluded from workout totalVolumeKg
+        assertThat(workoutCaptor.getValue().getTotalVolumeKg()).isEqualByComparingTo("0.00");
         // No non-anomalous best recorded for this exercise, and exactly ONE AnomalyFlag emitted
         assertThat(bestMapCaptor.getValue()).doesNotContainKey(benchId);
         assertThat(flagsCaptor.getValue()).singleElement().satisfies(flag -> {
@@ -204,6 +204,49 @@ class WorkoutIngestionServiceTest {
             assertThat(flag.calculatedE1rm()).isEqualTo(80.0);
             assertThat(flag.baselineMedianE1rm()).isEqualTo(50.0);
         });
+    }
+
+    @Test
+    @DisplayName("upsert: excludes high-rep (>12 reps, null e1RM) anomalous working sets and preserves clean exercise volume")
+    void upsert_mixedCleanAndHighRepAnomalousSets_shouldExcludeOnlyAnomalousVolume() {
+        UUID cableId = UUID.randomUUID();
+        when(workoutRepository.findByUserIdAndHevyWorkoutId(userId, "w_mixed")).thenReturn(Optional.empty());
+        when(workoutRepository.saveAndFlush(any(Workout.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        ExerciseTemplate benchTemplate = new ExerciseTemplate(userId, "tpl_bench", "tpl_bench", "Bench Press");
+        ReflectionTestUtils.setField(benchTemplate, "id", benchId);
+        ExerciseTemplate cableTemplate = new ExerciseTemplate(userId, "tpl_cable", "tpl_cable", "Cable Fly");
+        ReflectionTestUtils.setField(cableTemplate, "id", cableId);
+
+        when(templateRepository.findByUserIdAndExerciseKey(userId, "tpl_bench")).thenReturn(Optional.of(benchTemplate));
+        when(templateRepository.findByUserIdAndExerciseKey(userId, "tpl_cable")).thenReturn(Optional.of(cableTemplate));
+
+        when(plateauAnalyzer.assessSession(eq(userId), eq(benchId), eq("w_mixed"), eq("tpl_bench"), any(), anyDouble()))
+            .thenReturn(Optional.empty());
+        when(plateauAnalyzer.assessSession(eq(userId), eq(cableId), eq("w_mixed"), eq("tpl_cable"), any(), anyDouble()))
+            .thenReturn(Optional.of(new PlateauAnalyzer.AnomalyAssessment(true, 40.0, 50.0)));
+
+        var event = new WorkoutSyncedEvent(
+            userId, "w_mixed", "Push Mix",
+            Instant.parse("2026-11-22T10:00:00Z"), null,
+            List.of(
+                new WorkoutSyncedEvent.SetData(0, "Bench Press", "tpl_bench", 0, SetType.NORMAL, 100.0, 5, 8.5, null, null),
+                new WorkoutSyncedEvent.SetData(1, "Cable Fly", "tpl_cable", 0, SetType.NORMAL, 60.0, 10, 9.0, null, null),
+                new WorkoutSyncedEvent.SetData(1, "Cable Fly", "tpl_cable", 1, SetType.NORMAL, 50.0, 15, 9.5, null, null) // reps > 12 => e1RM null
+            )
+        );
+
+        ingestionService.upsert(event);
+
+        ArgumentCaptor<Workout> workoutCaptor = ArgumentCaptor.forClass(Workout.class);
+        verify(progressionAnalyzer).recomputeAndPublish(workoutCaptor.capture(), any(), any(), any());
+
+        List<WorkoutSet> sets = workoutCaptor.getValue().getSets();
+        assertThat(sets.get(0).isAnomaly()).isFalse();
+        assertThat(sets.get(1).isAnomaly()).isTrue();
+        assertThat(sets.get(2).getCalculatedE1rm()).isNull();
+        assertThat(sets.get(2).isAnomaly()).isTrue();
+        assertThat(workoutCaptor.getValue().getTotalVolumeKg()).isEqualByComparingTo("500.00");
     }
 
     @Test
