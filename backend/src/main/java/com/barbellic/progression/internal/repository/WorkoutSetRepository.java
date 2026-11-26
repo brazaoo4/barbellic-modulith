@@ -1,6 +1,7 @@
 package com.barbellic.progression.internal.repository;
 
 import com.barbellic.progression.internal.domain.WorkoutSet;
+import org.jspecify.annotations.Nullable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -22,6 +23,18 @@ public interface WorkoutSetRepository extends JpaRepository<WorkoutSet, UUID> {
         BigDecimal getWeightKg();
         Integer getReps();
         BigDecimal getRpe();
+    }
+
+    interface ExerciseSessionHistoryProjection {
+        UUID getWorkoutId();
+        String getHevyWorkoutId();
+        String getWorkoutTitle();
+        Instant getStartedAt();
+        @Nullable BigDecimal getBestE1rmKg();
+        @Nullable BigDecimal getTopWeightKg();
+        @Nullable Integer getTopReps();
+        BigDecimal getExerciseVolumeKg();
+        boolean isAnomalous();
     }
 
     Optional<WorkoutSet> findByIdAndWorkoutUserId(UUID id, UUID userId);
@@ -97,5 +110,61 @@ public interface WorkoutSetRepository extends JpaRepository<WorkoutSet, UUID> {
     Optional<TopSetProjection> findLatestNonAnomalousTopSet(
         @Param("userId") UUID userId,
         @Param("exerciseId") UUID exerciseId
+    );
+
+    @Query(value = """
+        WITH per_workout AS (
+            SELECT w.id AS workoutId,
+                   w.hevy_workout_id AS hevyWorkoutId,
+                   w.title AS workoutTitle,
+                   w.started_at AS startedAt,
+                   MAX(ws.calculated_e1rm) FILTER (WHERE ws.set_type <> 'WARMUP') AS bestE1rmKg,
+                   COALESCE(
+                       SUM(ws.weight_kg * ws.reps) FILTER (
+                           WHERE ws.set_type <> 'WARMUP' AND ws.weight_kg IS NOT NULL AND ws.reps IS NOT NULL
+                       ),
+                       0
+                   ) AS exerciseVolumeKg,
+                   COALESCE(BOOL_OR(ws.is_anomaly), FALSE) AS anomalous
+            FROM workout_sets ws
+            JOIN workouts w ON w.id = ws.workout_id
+            WHERE w.user_id = :userId
+              AND ws.exercise_id = :exerciseId
+            GROUP BY w.id, w.hevy_workout_id, w.title, w.started_at
+            ORDER BY w.started_at DESC
+            LIMIT :limit
+        ),
+        top_sets AS (
+            SELECT DISTINCT ON (ws.workout_id)
+                   ws.workout_id AS workoutId,
+                   ws.weight_kg AS topWeightKg,
+                   ws.reps AS topReps
+            FROM workout_sets ws
+            JOIN per_workout pw ON pw.workoutId = ws.workout_id
+            WHERE ws.exercise_id = :exerciseId
+              AND ws.set_type <> 'WARMUP'
+            ORDER BY ws.workout_id,
+                     ws.calculated_e1rm DESC NULLS LAST,
+                     ws.weight_kg DESC NULLS LAST,
+                     ws.reps DESC NULLS LAST,
+                     ws.set_index ASC
+        )
+        SELECT pw.workoutId AS workoutId,
+               pw.hevyWorkoutId AS hevyWorkoutId,
+               pw.workoutTitle AS workoutTitle,
+               pw.startedAt AS startedAt,
+               pw.bestE1rmKg AS bestE1rmKg,
+               ts.topWeightKg AS topWeightKg,
+               ts.topReps AS topReps,
+               pw.exerciseVolumeKg AS exerciseVolumeKg,
+               pw.anomalous AS anomalous
+        FROM per_workout pw
+        LEFT JOIN top_sets ts ON ts.workoutId = pw.workoutId
+        ORDER BY pw.startedAt DESC
+        """, nativeQuery = true)
+    List<ExerciseSessionHistoryProjection> findExerciseSessionHistory(
+        @Param("userId") UUID userId,
+        @Param("exerciseId") UUID exerciseId,
+        @Param("limit") int limit
     );
 }

@@ -91,9 +91,10 @@ class ProgressionAnalyzerTest {
 
         when(workoutSetRepository.findLatestNonAnomalousTopSet(userId, exerciseId))
             .thenReturn(Optional.of(topSet("100.00", 12, "8.0")));
-        when(workoutRepository.findTopByUserIdOrderByStartedAtAsc(userId)).thenReturn(Optional.of(workout));
-        when(workoutRepository.findByUserIdAndStartedAtGreaterThanEqualOrderByStartedAtDesc(eq(userId), any()))
-            .thenReturn(List.of(workout));
+        when(workoutRepository.findFirstWorkoutStartedAt(userId))
+            .thenReturn(Optional.of(workout.getStartedAt()));
+        when(workoutRepository.findDailyVolumesSince(eq(userId), any()))
+            .thenReturn(List.of(dailyVolume(workout.getStartedAt(), workout.getTotalVolumeKg())));
 
         analyzer.recomputeAndPublish(
             workout,
@@ -171,6 +172,20 @@ class ProgressionAnalyzerTest {
             @Override
             public BigDecimal getRpe() {
                 return new BigDecimal(rpe);
+            }
+        };
+    }
+
+    private static WorkoutRepository.DailyVolumeProjection dailyVolume(Instant startedAt, BigDecimal totalVolumeKg) {
+        return new WorkoutRepository.DailyVolumeProjection() {
+            @Override
+            public Instant getStartedAt() {
+                return startedAt;
+            }
+
+            @Override
+            public BigDecimal getTotalVolumeKg() {
+                return totalVolumeKg;
             }
         };
     }

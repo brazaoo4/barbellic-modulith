@@ -119,13 +119,19 @@ class ProgressionDashboardServiceTest {
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
         when(valueOperations.get("cache:dashboard:" + userA)).thenReturn(null);
 
-        Workout workout = new Workout(userA, "w_1", "Pull Day", Instant.parse("2026-11-20T10:00:00Z"), null);
-        ReflectionTestUtils.setField(workout, "id", workoutId);
-        workout.setTotalVolumeKg(new BigDecimal("5000.00"));
-        workout.getSets().add(new WorkoutSet(workout, exerciseId, 0, 0, SetType.NORMAL, new BigDecimal("100.00"), 5, null, null, null, new BigDecimal("112.50"), false));
+        WorkoutRepository.WorkoutSummaryProjection summaryProjection = new WorkoutRepository.WorkoutSummaryProjection() {
+            @Override public UUID getWorkoutId() { return workoutId; }
+            @Override public String getTitle() { return "Pull Day"; }
+            @Override public Instant getStartedAt() { return Instant.parse("2026-11-20T10:00:00Z"); }
+            @Override public Instant getEndedAt() { return null; }
+            @Override public BigDecimal getTotalVolumeKg() { return new BigDecimal("5000.00"); }
+            @Override public int getTotalSets() { return 1; }
+            @Override public int getExerciseCount() { return 1; }
+            @Override public boolean isHasAnomalies() { return false; }
+        };
 
-        when(workoutRepository.findByUserIdAndStartedAtGreaterThanEqualOrderByStartedAtDesc(eq(userA), any()))
-            .thenReturn(List.of(workout));
+        when(workoutRepository.findRecentWorkoutSummariesSince(eq(userA), any()))
+            .thenReturn(List.of(summaryProjection));
 
         var state = new ExerciseProgressionState(
             new ExerciseProgressionStateId(userA, exerciseId),

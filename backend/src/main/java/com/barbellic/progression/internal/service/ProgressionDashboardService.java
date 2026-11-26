@@ -1,8 +1,11 @@
 package com.barbellic.progression.internal.service;
 
 import com.barbellic.ingestion.event.SetType;
+import com.barbellic.progression.event.TrendStatus;
 import com.barbellic.progression.internal.domain.*;
 import com.barbellic.progression.internal.dto.DashboardResponse;
+import com.barbellic.progression.internal.dto.ExerciseDetailResponse;
+import com.barbellic.progression.internal.dto.WeeklyVolumePoint;
 import com.barbellic.progression.internal.dto.WorkoutDetailResponse;
 import com.barbellic.progression.internal.dto.WorkoutListPageResponse;
 import com.barbellic.progression.internal.repository.*;
@@ -20,10 +23,15 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.ObjectMapper;
 
+import java.time.DayOfWeek;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -36,6 +44,8 @@ import java.util.stream.Collectors;
 public class ProgressionDashboardService {
     private static final Duration CACHE_TTL = Duration.ofMinutes(5);
     private static final int MAX_PAGE_SIZE = 50;
+    private static final int MAX_EXERCISE_HISTORY_LIMIT = 200;
+    private static final int MAX_WEEKLY_VOLUME_WEEKS = 52;
     private static final Logger log = LoggerFactory.getLogger(ProgressionDashboardService.class);
 
     private record ExerciseBlockKey(int exerciseIndex, UUID exerciseId) {}
@@ -79,8 +89,8 @@ public class ProgressionDashboardService {
         }
 
         Instant thirtyDaysAgo = Instant.now().minus(30, ChronoUnit.DAYS);
-        List<Workout> recentWorkouts = workoutRepository
-            .findByUserIdAndStartedAtGreaterThanEqualOrderByStartedAtDesc(userId, thirtyDaysAgo);
+        List<WorkoutRepository.WorkoutSummaryProjection> recentWorkouts = workoutRepository
+            .findRecentWorkoutSummariesSince(userId, thirtyDaysAgo);
 
         double totalVolume30d = recentWorkouts.stream()
             .mapToDouble(w -> w.getTotalVolumeKg().doubleValue())
@@ -107,12 +117,12 @@ public class ProgressionDashboardService {
 
         List<DashboardResponse.RecentWorkoutSummary> summaries = recentWorkouts.stream()
             .map(w -> new DashboardResponse.RecentWorkoutSummary(
-                w.getId(),
+                w.getWorkoutId(),
                 w.getTitle(),
                 w.getStartedAt(),
                 w.getTotalVolumeKg().doubleValue(),
-                w.getSets().size(),
-                w.getSets().stream().anyMatch(WorkoutSet::isAnomaly)
+                w.getTotalSets(),
+                w.isHasAnomalies()
             ))
             .toList();
 
@@ -252,6 +262,92 @@ public class ProgressionDashboardService {
             workoutHasAnomalies,
             exercises
         );
+    }
+
+    @Transactional(readOnly = true)
+    public ExerciseDetailResponse getExerciseDetail(UUID userId, UUID exerciseId, int limit) {
+        ExerciseTemplate template = templateRepository.findByIdAndUserId(exerciseId, userId)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Exercise not found"));
+
+        int clampedLimit = Math.clamp(limit, 1, MAX_EXERCISE_HISTORY_LIMIT);
+
+        ExerciseProgressionState state = stateRepository
+            .findById(new ExerciseProgressionStateId(userId, exerciseId))
+            .orElse(null);
+
+        Map<String, AnomalyResolution> overridesByHevyWorkoutId = overrideRepository
+            .findByIdUserIdAndIdExerciseKey(userId, template.getExerciseKey())
+            .stream()
+            .collect(Collectors.toMap(
+                o -> o.getId().getHevyWorkoutId(),
+                WorkoutAnomalyOverride::getResolution,
+                (a, _) -> a
+            ));
+
+        List<WorkoutSetRepository.ExerciseSessionHistoryProjection> rowsNewestFirst =
+            workoutSetRepository.findExerciseSessionHistory(userId, exerciseId, clampedLimit);
+
+        List<ExerciseDetailResponse.ExerciseSessionPoint> pointsNewestFirst = rowsNewestFirst.stream()
+            .map(row -> new ExerciseDetailResponse.ExerciseSessionPoint(
+                row.getWorkoutId(),
+                row.getWorkoutTitle(),
+                row.getStartedAt(),
+                row.getBestE1rmKg() != null ? row.getBestE1rmKg().doubleValue() : null,
+                row.getTopWeightKg() != null ? row.getTopWeightKg().doubleValue() : null,
+                row.getTopReps(),
+                row.getExerciseVolumeKg().doubleValue(),
+                row.isAnomalous(),
+                overridesByHevyWorkoutId.get(row.getHevyWorkoutId())
+            ))
+            .toList();
+
+        List<ExerciseDetailResponse.ExerciseSessionPoint> flaggedSessions = pointsNewestFirst.stream()
+            .filter(ExerciseDetailResponse.ExerciseSessionPoint::anomalous)
+            .toList();
+
+        List<ExerciseDetailResponse.ExerciseSessionPoint> sessionsOldestFirst = new ArrayList<>(pointsNewestFirst);
+        Collections.reverse(sessionsOldestFirst);
+
+        return new ExerciseDetailResponse(
+            exerciseId,
+            template.getTitle(),
+            state != null && state.getBestE1rmKg() != null ? state.getBestE1rmKg().doubleValue() : null,
+            state != null ? state.getTrendStatus() : TrendStatus.INSUFFICIENT,
+            state != null && state.getSuggestedNextWeightKg() != null ? state.getSuggestedNextWeightKg().doubleValue() : null,
+            state != null ? state.getUpdatedAt() : null,
+            sessionsOldestFirst,
+            flaggedSessions
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public List<WeeklyVolumePoint> getWeeklyVolume(UUID userId, int weeks) {
+        int clampedWeeks = Math.clamp(weeks, 1, MAX_WEEKLY_VOLUME_WEEKS);
+        LocalDate currentWeekMonday = LocalDate.now(ZoneOffset.UTC)
+            .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        LocalDate startWeekMonday = currentWeekMonday.minusWeeks(clampedWeeks - 1L);
+        Instant since = startWeekMonday.atStartOfDay(ZoneOffset.UTC).toInstant();
+
+        Map<LocalDate, WorkoutRepository.WeeklyVolumeProjection> byWeek = workoutRepository
+            .findWeeklyVolumeSince(userId, since)
+            .stream()
+            .collect(Collectors.toMap(
+                WorkoutRepository.WeeklyVolumeProjection::getWeekStart,
+                Function.identity(),
+                (a, _) -> a
+            ));
+
+        List<WeeklyVolumePoint> series = new ArrayList<>(clampedWeeks);
+        for (int i = 0; i < clampedWeeks; i++) {
+            LocalDate weekStart = startWeekMonday.plusWeeks(i);
+            var row = byWeek.get(weekStart);
+            series.add(new WeeklyVolumePoint(
+                weekStart,
+                row != null ? row.getTotalVolumeKg().doubleValue() : 0.0,
+                row != null ? row.getWorkoutCount() : 0
+            ));
+        }
+        return series;
     }
 
     @Transactional

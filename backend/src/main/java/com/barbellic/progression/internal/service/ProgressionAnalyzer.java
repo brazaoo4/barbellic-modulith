@@ -146,13 +146,13 @@ public class ProgressionAnalyzer {
 
     public AcwrResult computeAcwr(UUID userId) {
         LocalDate today = LocalDate.now(ZoneOffset.UTC);
-        LocalDate firstDate = workoutRepository.findTopByUserIdOrderByStartedAtAsc(userId)
-            .map(w -> w.getStartedAt().atZone(ZoneOffset.UTC).toLocalDate())
+        LocalDate firstDate = workoutRepository.findFirstWorkoutStartedAt(userId)
+            .map(startedAt -> startedAt.atZone(ZoneOffset.UTC).toLocalDate())
             .orElse(null);
 
         Instant cutoff = today.minusDays(27).atStartOfDay(ZoneOffset.UTC).toInstant();
         List<DailyLoad> loads = workoutRepository
-            .findByUserIdAndStartedAtGreaterThanEqualOrderByStartedAtDesc(userId, cutoff)
+            .findDailyVolumesSince(userId, cutoff)
             .stream()
             .map(w -> new DailyLoad(
                 w.getStartedAt().atZone(ZoneOffset.UTC).toLocalDate(),

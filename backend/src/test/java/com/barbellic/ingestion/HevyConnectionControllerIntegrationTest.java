@@ -28,6 +28,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import tools.jackson.databind.ObjectMapper;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -103,7 +104,29 @@ class HevyConnectionControllerIntegrationTest {
 
         mockMvc.perform(get("/api/v1/connections/hevy/status").cookie(authCookie))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.status").value("DISCONNECTED"));
+            .andExpect(jsonPath("$.status").value("DISCONNECTED"))
+            .andExpect(jsonPath("$.authType").isEmpty())
+            .andExpect(jsonPath("$.lastSyncedAt").isEmpty());
+    }
+
+    @Test
+    @DisplayName("GET /status: returns authType, lastSyncedAt, and errorMessage for linked or NEEDS_REAUTH connections")
+    void getStatus_needsReauth_shouldIncludeMetadataAndErrorMessage() throws Exception {
+        Cookie authCookie = registerAndGetCookie("reauth_status@barbellic.io");
+        UUID userId = userRepository.findByEmail("reauth_status@barbellic.io").orElseThrow().getId();
+
+        Instant lastSynced = Instant.parse("2026-11-25T10:15:30Z");
+        HevyConnection connection = new HevyConnection(userId, AuthType.OAUTH_CREDENTIALS, ConnectionStatus.NEEDS_REAUTH, "hevy_u1");
+        connection.setLastSyncedAt(lastSynced);
+        connection.setErrorMessage("Refresh token expired");
+        hevyConnectionRepository.save(connection);
+
+        mockMvc.perform(get("/api/v1/connections/hevy/status").cookie(authCookie))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("NEEDS_REAUTH"))
+            .andExpect(jsonPath("$.authType").value("OAUTH_CREDENTIALS"))
+            .andExpect(jsonPath("$.lastSyncedAt").value("2026-11-25T10:15:30Z"))
+            .andExpect(jsonPath("$.errorMessage").value("Refresh token expired"));
     }
 
     @Test
@@ -130,7 +153,9 @@ class HevyConnectionControllerIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(linkReq)))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.status").value("CONNECTED"));
+            .andExpect(jsonPath("$.status").value("CONNECTED"))
+            .andExpect(jsonPath("$.authType").value("OAUTH_CREDENTIALS"))
+            .andExpect(jsonPath("$.lastSyncedAt").exists());
 
         HevyConnection saved = hevyConnectionRepository.findByUserId(userId).orElseThrow();
         assertThat(saved.getConnectionStatus()).isEqualTo(ConnectionStatus.CONNECTED);
@@ -161,7 +186,9 @@ class HevyConnectionControllerIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(linkReq)))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.status").value("CONNECTED"));
+            .andExpect(jsonPath("$.status").value("CONNECTED"))
+            .andExpect(jsonPath("$.authType").value("PRO_API_KEY"))
+            .andExpect(jsonPath("$.lastSyncedAt").exists());
 
         HevyConnection saved = hevyConnectionRepository.findByUserId(userId).orElseThrow();
         assertThat(saved.getConnectionStatus()).isEqualTo(ConnectionStatus.CONNECTED);

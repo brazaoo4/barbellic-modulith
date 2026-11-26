@@ -3,6 +3,8 @@ package com.barbellic.progression.internal.controller;
 import com.barbellic.identity.AuthenticatedUser;
 import com.barbellic.identity.CurrentUser;
 import com.barbellic.progression.internal.dto.DashboardResponse;
+import com.barbellic.progression.internal.dto.ExerciseDetailResponse;
+import com.barbellic.progression.internal.dto.WeeklyVolumePoint;
 import com.barbellic.progression.internal.dto.WorkoutDetailResponse;
 import com.barbellic.progression.internal.dto.WorkoutListPageResponse;
 import com.barbellic.progression.internal.service.ProgressionDashboardService;
@@ -10,6 +12,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
 import java.util.UUID;
 
 @RestController
@@ -45,6 +48,23 @@ public class ProgressionController {
         @PathVariable UUID workoutId
     ) {
         return ResponseEntity.ok(dashboardService.getWorkoutDetail(user.userId(), workoutId));
+    }
+
+    @GetMapping("/exercises/{exerciseId}")
+    public ResponseEntity<ExerciseDetailResponse> getExerciseDetail(
+        @CurrentUser AuthenticatedUser user,
+        @PathVariable UUID exerciseId,
+        @RequestParam(defaultValue = "50") int limit
+    ) {
+        return ResponseEntity.ok(dashboardService.getExerciseDetail(user.userId(), exerciseId, limit));
+    }
+
+    @GetMapping("/volume/weekly")
+    public ResponseEntity<List<WeeklyVolumePoint>> getWeeklyVolume(
+        @CurrentUser AuthenticatedUser user,
+        @RequestParam(defaultValue = "12") int weeks
+    ) {
+        return ResponseEntity.ok(dashboardService.getWeeklyVolume(user.userId(), weeks));
     }
 
     @PatchMapping("/workouts/{workoutId}/exercises/{exerciseId}/anomaly")

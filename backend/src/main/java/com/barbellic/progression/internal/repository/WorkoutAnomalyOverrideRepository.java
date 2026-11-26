@@ -11,4 +11,6 @@ public interface WorkoutAnomalyOverrideRepository
     extends JpaRepository<WorkoutAnomalyOverride, WorkoutAnomalyOverrideId> {
 
     List<WorkoutAnomalyOverride> findByIdUserIdAndIdHevyWorkoutId(UUID userId, String hevyWorkoutId);
+
+    List<WorkoutAnomalyOverride> findByIdUserIdAndIdExerciseKey(UUID userId, String exerciseKey);
 }
