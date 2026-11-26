@@ -1,5 +1,6 @@
 package com.barbellic.ingestion;
 
+import com.barbellic.TestcontainersConfiguration;
 import com.barbellic.identity.internal.controller.AuthController;
 import com.barbellic.identity.internal.repository.UserRepository;
 import com.barbellic.identity.internal.security.CookieHelper;
@@ -19,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -40,6 +42,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest
 @AutoConfigureMockMvc
+@Import(TestcontainersConfiguration.class)
 class HevyConnectionControllerIntegrationTest {
 
     @Autowired
