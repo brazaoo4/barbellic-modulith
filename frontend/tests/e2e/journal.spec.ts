@@ -131,7 +131,7 @@ test("duplicate lift blocks, pending reports, fresh Prompt Packs and rollback", 
   await expect(page.getByText("Your Prompt Pack is still being prepared.", { exact: false })).toBeVisible();
   const keep = page.getByRole("radio", { name: "Keep real", exact: true });
   state.patchFailure = true;
-  await keep.first().check();
+  await keep.first().click();
   await expect(page.getByText("The workout changed. Try again.")).toBeVisible();
   await expect(page.getByRole("radio", { name: "Excluded" }).first()).toBeChecked();
   state.patchFailure = false;
@@ -159,6 +159,8 @@ test("exercise progress separates flagged sessions and coach keeps its note feed
   await page.goto(`/exercises/${exerciseId}`);
   await expect(page.getByText("Best Set")).toBeVisible();
   await expect(page.getByText("100 kg × 5", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Lifting heavier over your last 5 sessions")).toBeVisible();
+  await expect(page.getByRole("button", { name: "How trend is calculated" })).toBeVisible();
   await expect(page.getByRole("radio", { name: "Top weight" })).toBeChecked();
   await expect(page.locator("[data-series=flagged]")).toHaveCount(1);
   await capture(page, info, "exercise");

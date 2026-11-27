@@ -7,10 +7,12 @@ import { ArrowLeft, ArrowUpRight } from "lucide-react";
 import { StrengthProgressChart } from "@/components/charts/StrengthProgressChart";
 import { EmptyState, ErrorCard, LoadingCard } from "@/components/ui/EmptyState";
 import { GlassCard } from "@/components/ui/GlassCard";
+import { InfoTooltip } from "@/components/ui/InfoTooltip";
 import { AnomalyToggle, useAnomalyOverride } from "@/components/workouts/AnomalyToggle";
 import { getExercise } from "@/lib/api/progression";
 import { TREND_META } from "@/lib/copy/labels";
 import { fullDate } from "@/lib/format";
+import { describeNextTarget, describeTrend } from "@/lib/trend";
 import { formatTopSet, formatVolume, formatWeight } from "@/lib/units";
 import { useResource } from "@/lib/useResource";
 import { useUnits } from "@/providers/UnitsProvider";
@@ -46,6 +48,8 @@ export default function ExercisePage() {
   const flagged = sessions.filter((s) => s.anomalous).reverse();
   const bestSet = pickBestSet(clean);
   const bestSetLabel = formatTopSet(bestSet?.topWeightKg, bestSet?.topReps, unit);
+  const trendInfo = describeTrend(data.trend, clean, unit);
+  const targetHint = describeNextTarget(data.trend, data.suggestedNextWeightKg != null);
   return <div className="stack"><header className="row"><Link className="icon-button" aria-label="Back to dashboard" href="/"><ArrowLeft size={18} /></Link>
     <div className="page-head"><span className="eyebrow">Exercise progression</span><h1>{data.exerciseTitle}</h1></div></header>
     <div className="three-metrics">
@@ -57,12 +61,17 @@ export default function ExercisePage() {
         )}
       </GlassCard>
       <GlassCard>
-        <h2 className="metric-label">Trend</h2>
+        <div className="spread">
+          <h2 className="metric-label">Trend</h2>
+          <InfoTooltip label="How trend is calculated">{trendInfo.detail}</InfoTooltip>
+        </div>
         <p className={`metric-value ${TREND_META[data.trend].color} ${data.trend === "INSUFFICIENT" ? "long-metric" : ""}`}>{TREND_META[data.trend].label}</p>
+        <span className="metric-sub">{trendInfo.summary}</span>
       </GlassCard>
       <GlassCard>
         <h2 className="metric-label">Next target</h2>
         <p className="metric-value">{formatWeight(data.suggestedNextWeightKg, unit)}</p>
+        {targetHint && <span className="metric-sub">{targetHint}</span>}
       </GlassCard>
     </div>
     <StrengthProgressChart sessions={sessions} unit={unit} />

@@ -160,7 +160,7 @@ button:disabled { cursor: default; opacity: .55; }
 .three-metrics .panel { padding: clamp(.65rem, 2.6vw, 1.4rem); }
 .metric-value { font-size: clamp(1rem, 3.7vw, 1.6rem); font-weight: 650; letter-spacing: -.045em; margin-top: .35rem; white-space: nowrap; }
 .metric-value.long-metric { font-size: .8125rem; }
-.metric-sub { font-size: .8125rem; color: var(--color-muted); margin-top: .25rem; display: block; }
+.metric-sub { font-size: .8125rem; line-height: 1.3; color: var(--color-muted); margin-top: .25rem; display: block; }
 .session-metric { display: grid; gap: .12rem; justify-items: end; text-align: right; flex-shrink: 0; }
 .detail-grid { display: grid; gap: 1rem; align-items: start; }
 .settings-grid { display: grid; gap: 1rem; align-items: stretch; }
