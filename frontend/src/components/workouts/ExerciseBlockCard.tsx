@@ -4,9 +4,10 @@ import Link from "next/link";
 import { ArrowUpRight, Ellipsis } from "lucide-react";
 import { useState } from "react";
 import { GlassCard } from "@/components/ui/GlassCard";
-import type { WorkoutExerciseDetail, WorkoutSetDetail } from "@/lib/api/types";
+import type { TrendStatus, WorkoutExerciseDetail, WorkoutSetDetail } from "@/lib/api/types";
 import { SET_TYPE_LABELS } from "@/lib/copy/labels";
 import { duration } from "@/lib/format";
+import { describeNextTarget } from "@/lib/trend";
 import { formatWeight, type Unit } from "@/lib/units";
 import { AnomalyToggle } from "./AnomalyToggle";
 
@@ -17,8 +18,8 @@ function performance(set: WorkoutSetDetail, unit: Unit) {
   return [strength, set.durationSec !== null && duration(set.durationSec), set.distanceMeters !== null && `${set.distanceMeters.toLocaleString()} m`].filter(Boolean).join(" · ") || "—";
 }
 
-export function ExerciseBlockCard({ exercise, unit, optimistic, busy, onChange, target }: {
-  exercise: WorkoutExerciseDetail; unit: Unit; optimistic?: boolean; busy: boolean; onChange: (value: boolean) => void; target?: number | null;
+export function ExerciseBlockCard({ exercise, unit, optimistic, busy, onChange, target, trend }: {
+  exercise: WorkoutExerciseDetail; unit: Unit; optimistic?: boolean; busy: boolean; onChange: (value: boolean) => void; target?: number | null; trend?: TrendStatus | null;
 }) {
   const [expanded, setExpanded] = useState(false);
   const excluded = optimistic ?? exercise.hasAnomalies;
@@ -30,12 +31,16 @@ export function ExerciseBlockCard({ exercise, unit, optimistic, busy, onChange, 
     exercise.supersetId != null ? `Superset #${exercise.supersetId + 1}` : null,
     exercise.restSeconds ? `Rest ${duration(exercise.restSeconds)}` : null,
   ].filter(Boolean).join(" · ");
+  const targetHint = describeNextTarget(trend, target != null);
   return <GlassCard className="stack">
     <div className="spread"><div className="min-w-0">
       <Link className="row" href={`/exercises/${exercise.exerciseId}`}><h2>{exercise.exerciseTitle}</h2><ArrowUpRight size={16} /></Link>
       {meta && <p className="small muted capitalize mt-0.5">{meta}</p>}
     </div>
-      {canOverride && !automatic && <button className="icon-button" aria-label={`Review flags for ${exercise.exerciseTitle}`} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}><Ellipsis size={18} /></button>}</div>
+      <div className="row">
+        {target != null && <span className="chip text-teal">Next {formatWeight(target, unit)}</span>}
+        {canOverride && !automatic && <button className="icon-button" aria-label={`Review flags for ${exercise.exerciseTitle}`} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}><Ellipsis size={18} /></button>}
+      </div></div>
     {exercise.exerciseNotes && <p className="small muted break-words">{exercise.exerciseNotes}</p>}
     {(automatic || expanded) && <div className="flag-strip spread"><span className="small font-semibold text-amber">{exercise.hasAnomalies ? "Unusual jump (±25%)" : "Review this lift"}</span>
       <AnomalyToggle excluded={excluded} disabled={busy} onChange={onChange} /></div>}
@@ -49,6 +54,9 @@ export function ExerciseBlockCard({ exercise, unit, optimistic, busy, onChange, 
           <td>{formatWeight(set.calculatedE1rm, unit)}{flagged && <span className="sr-only"> (excluded)</span>}</td>
         </tr>;
       })}</tbody></table>
-    {target != null && <div className="spread list-row"><span className="eyebrow">Next target</span><strong>{formatWeight(target, unit)}</strong></div>}
+    {target != null && <div className="spread list-row">
+      <div className="min-w-0"><span className="eyebrow">Next target</span>{targetHint && <p className="small muted">{targetHint}</p>}</div>
+      <strong>{formatWeight(target, unit)}</strong>
+    </div>}
   </GlassCard>;
 }

@@ -47,7 +47,9 @@ export interface WorkoutExerciseDetail {
   exerciseId: string; exerciseTitle: string; exerciseIndex: number;
   muscleGroup?: string | null; equipmentCategory?: string | null;
   exerciseNotes?: string | null; supersetId?: number | null; restSeconds?: number | null;
-  hasAnomalies: boolean; overrideResolution: AnomalyResolution | null; sets: WorkoutSetDetail[];
+  hasAnomalies: boolean; overrideResolution: AnomalyResolution | null;
+  suggestedNextWeightKg?: number | null; trend?: TrendStatus | null;
+  sets: WorkoutSetDetail[];
 }
 export interface WorkoutDetailResponse {
   workoutId: string; hevyWorkoutId: string; title: string; description?: string | null;
@@ -71,9 +73,11 @@ export interface CreateBodyMeasurementRequest {
   takenAt: string; weightKg?: number | null; bodyFat?: number | null; notes?: string | null;
 }
 export interface CoachStatusResponse { provider: AiProviderType; aiEnabled: boolean; modelName: string | null }
+export interface ChatMessageResponse { role: "user" | "assistant"; content: string; createdAt: string }
 export interface CoachingReportResponse {
   reportId: string; workoutId: string; modelProvider: AiProviderType; fallbackUsed: boolean; fallbackReason: string | null;
   analysisMarkdown: string | null; portablePromptPackMarkdown: string; estimatedPromptTokens: number; generatedAt: string;
+  conversation?: ChatMessageResponse[];
 }
 export interface PromptPackResponse { workoutId: string; markdown: string; estimatedTokens: number; generatedAt: string }
 export interface AthleteContextNoteResponse {

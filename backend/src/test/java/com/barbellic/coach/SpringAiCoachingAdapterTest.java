@@ -161,4 +161,40 @@ class SpringAiCoachingAdapterTest {
             .isInstanceOf(LlmInvocationException.class)
             .satisfies(ex -> assertThat(((LlmInvocationException) ex).isRetryable()).isTrue());
     }
+
+    @Test
+    @DisplayName("generateChatReply: sends multi-turn history and low reasoningEffort for Gemini")
+    void generateChatReply_gemini_sendsHistoryAndReasoningEffort() {
+        AtomicReference<String> requestBody = new AtomicReference<>();
+
+        server.createContext("/v1/chat/completions", exchange -> {
+            requestBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            byte[] payload = """
+                {
+                  "id": "chatcmpl-chat",
+                  "object": "chat.completion",
+                  "created": 1700000000,
+                  "model": "gemini-3.5-flash-lite",
+                  "choices": [{"index": 0, "message": {"role": "assistant", "content": "Aim for 60 kg × 9 next session."}, "finish_reason": "stop"}]
+                }
+                """.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, payload.length);
+            exchange.getResponseBody().write(payload);
+            exchange.close();
+        });
+
+        var config = new ActiveLlmConfig(AiProviderType.GEMINI, baseUrl, "gemini-3.5-flash-lite", "gem-key");
+        String reply = adapter.generateChatReply(config, "coach system", java.util.List.of(
+            new com.barbellic.coach.internal.llm.LlmProviderPort.ChatTurn("user", "Workout log"),
+            new com.barbellic.coach.internal.llm.LlmProviderPort.ChatTurn("assistant", "Ready."),
+            new com.barbellic.coach.internal.llm.LlmProviderPort.ChatTurn("user", "What weight next for Leg Extension?")
+        ));
+
+        assertThat(reply).isEqualTo("Aim for 60 kg × 9 next session.");
+        assertThat(requestBody.get())
+            .contains("\"reasoning_effort\":\"low\"")
+            .contains("What weight next for Leg Extension?")
+            .contains("Workout log");
+    }
 }

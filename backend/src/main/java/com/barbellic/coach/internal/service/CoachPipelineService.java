@@ -31,6 +31,8 @@ import java.util.UUID;
 public class CoachPipelineService {
 
     private static final int VOLUME_TREND_WINDOW_DAYS = 28;
+    private static final int MAX_CHAT_MESSAGE_CHARS = 1_000;
+    private static final int MAX_CHAT_HISTORY_TURNS = 10;
     private static final Logger log = LoggerFactory.getLogger(CoachPipelineService.class);
 
     private final AthleteContextService contextService;
@@ -107,44 +109,46 @@ public class CoachPipelineService {
         @Nullable String fallbackReason = null;
         @Nullable String analysisMarkdown = null;
 
-        try {
-            Optional<ActiveLlmConfig> configOpt = settingsService.resolveActiveConfig();
-            if (configOpt.isPresent()) {
-                ActiveLlmConfig config = configOpt.get();
-                try {
-                    analysisMarkdown = llmProviderPort.generateCoachingAnalysis(
-                        config, pack.systemPrompt(), pack.userPrompt()
-                    );
-                    effectiveProvider = config.provider();
-                } catch (LlmInvocationException ex) {
-                    log.warn(
-                        "LLM coaching call failed for user {} workout {} on {} ({}); degrading to PROMPT_PACK_ONLY",
-                        event.userId(), event.workoutId(), config.provider(), ex.getMessage()
-                    );
-                    effectiveProvider = AiProviderType.PROMPT_PACK_ONLY;
-                    fallbackUsed = true;
-                    fallbackReason = ex.getMessage();
-                } catch (CallNotPermittedException ex) {
-                    log.warn(
-                        "LLM circuit breaker open for user {} workout {} on {}; degrading to PROMPT_PACK_ONLY",
-                        event.userId(), event.workoutId(), config.provider()
-                    );
-                    effectiveProvider = AiProviderType.PROMPT_PACK_ONLY;
-                    fallbackUsed = true;
-                    fallbackReason = "LLM circuit breaker is open";
+        if (event.shouldAutoGenerateReview()) {
+            try {
+                Optional<ActiveLlmConfig> configOpt = settingsService.resolveActiveConfig();
+                if (configOpt.isPresent()) {
+                    ActiveLlmConfig config = configOpt.get();
+                    try {
+                        analysisMarkdown = llmProviderPort.generateCoachingAnalysis(
+                            config, pack.reviewSystemPrompt(), pack.reviewUserPrompt()
+                        );
+                        effectiveProvider = config.provider();
+                    } catch (LlmInvocationException ex) {
+                        log.warn(
+                            "LLM coaching call failed for user {} workout {} on {} ({}); degrading to PROMPT_PACK_ONLY",
+                            event.userId(), event.workoutId(), config.provider(), ex.getMessage()
+                        );
+                        effectiveProvider = AiProviderType.PROMPT_PACK_ONLY;
+                        fallbackUsed = true;
+                        fallbackReason = ex.getMessage();
+                    } catch (CallNotPermittedException ex) {
+                        log.warn(
+                            "LLM circuit breaker open for user {} workout {} on {}; degrading to PROMPT_PACK_ONLY",
+                            event.userId(), event.workoutId(), config.provider()
+                        );
+                        effectiveProvider = AiProviderType.PROMPT_PACK_ONLY;
+                        fallbackUsed = true;
+                        fallbackReason = "LLM circuit breaker is open";
+                    }
                 }
+            } catch (SecretEncryptionException ex) {
+                log.warn(
+                    "Unable to decrypt app-level AI API key ({}); degrading to PROMPT_PACK_ONLY",
+                    ex.getMessage()
+                );
+                effectiveProvider = AiProviderType.PROMPT_PACK_ONLY;
+                fallbackUsed = true;
+                fallbackReason = "Stored AI API key could not be decrypted";
             }
-        } catch (SecretEncryptionException ex) {
-            log.warn(
-                "Unable to decrypt app-level AI API key ({}); degrading to PROMPT_PACK_ONLY",
-                ex.getMessage()
-            );
-            effectiveProvider = AiProviderType.PROMPT_PACK_ONLY;
-            fallbackUsed = true;
-            fallbackReason = "Stored AI API key could not be decrypted";
         }
 
-        AiCoachingReportDocument saved = reportRepository.save(AiCoachingReportDocument.createOrReplace(
+        AiCoachingReportDocument toSave = AiCoachingReportDocument.createOrReplace(
             existingId,
             event.userId(),
             event.workoutId(),
@@ -158,38 +162,43 @@ public class CoachPipelineService {
             pack.estimatedTokens(),
             snapshot,
             now
-        ));
+        );
+        if (existingOpt.isPresent() && !existingOpt.get().safeConversation().isEmpty()) {
+            toSave = toSave.withConversation(existingOpt.get().safeConversation(), now);
+        }
+        AiCoachingReportDocument saved = reportRepository.save(toSave);
 
-        String reportId = saved.id() != null ? saved.id() : event.workoutId().toString();
-        List<CoachReportReadyEvent.AnomalyPrompt> anomalyPrompts = event.anomalies().stream()
-            .map(a -> new CoachReportReadyEvent.AnomalyPrompt(
-                a.exerciseId(),
-                a.exerciseIndex(),
-                a.exerciseTitle(),
-                a.calculatedE1rm(),
-                a.baselineMedianE1rm(),
-                a.deviationPct()
-            ))
-            .toList();
+        if (event.shouldAutoGenerateReview()) {
+            String reportId = saved.id() != null ? saved.id() : event.workoutId().toString();
+            List<CoachReportReadyEvent.AnomalyPrompt> anomalyPrompts = event.anomalies().stream()
+                .map(a -> new CoachReportReadyEvent.AnomalyPrompt(
+                    a.exerciseId(),
+                    a.exerciseIndex(),
+                    a.exerciseTitle(),
+                    a.calculatedE1rm(),
+                    a.baselineMedianE1rm(),
+                    a.deviationPct()
+                ))
+                .toList();
 
-        coachEventPublisher.publishReportReady(new CoachReportReadyEvent(
-            event.userId(),
-            event.workoutId(),
-            reportId,
-            saved.modelProvider(),
-            saved.analysisMarkdown() == null,
-            saved.analysisMarkdown(),
-            buildHeadline(event),
-            anomalyPrompts,
-            saved.generatedAt()
-        ));
+            coachEventPublisher.publishReportReady(new CoachReportReadyEvent(
+                event.userId(),
+                event.workoutId(),
+                reportId,
+                saved.modelProvider(),
+                saved.analysisMarkdown() == null,
+                saved.analysisMarkdown(),
+                buildHeadline(event),
+                anomalyPrompts,
+                saved.generatedAt()
+            ));
+        }
 
         return saved;
     }
 
     public AiCoachingReportDocument getPromptPack(UUID userId, UUID workoutId) {
-        AiCoachingReportDocument report = reportRepository.findByUserIdAndWorkoutId(userId, workoutId)
-            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Coaching report not found"));
+        AiCoachingReportDocument report = requireReport(userId, workoutId);
 
         List<AthleteContextDocument> recentNotes =
             contextService.getRecentContext(userId, AthleteContextService.DEFAULT_CONTEXT_WINDOW_DAYS);
@@ -202,14 +211,7 @@ public class CoachPipelineService {
         }
 
         Instant now = Instant.now(clock).truncatedTo(ChronoUnit.MILLIS);
-        Instant anchor = report.effectiveWorkoutStartedAt();
-        Instant trendCutoff = anchor.minus(VOLUME_TREND_WINDOW_DAYS, ChronoUnit.DAYS);
-        List<AiCoachingReportDocument> reportsLast28Days =
-            reportRepository.findReportsForVolumeWindow(userId, trendCutoff, anchor);
-
-        var volumeTrend = VolumeTrendSummary.fromRecentReports(
-            reportsLast28Days, workoutId, report.metricsSnapshot().totalVolumeKg(), anchor
-        );
+        var volumeTrend = buildVolumeTrendForReport(userId, workoutId, report);
         var refreshedPack = promptPackGenerator.generate(report.metricsSnapshot(), volumeTrend, recentNotes, now);
 
         return reportRepository.save(report.withRefreshedPromptPack(
@@ -220,17 +222,104 @@ public class CoachPipelineService {
     }
 
     public AiCoachingReportDocument getReport(UUID userId, UUID workoutId) {
+        return requireReport(userId, workoutId);
+    }
+
+    public AiCoachingReportDocument generateReview(UUID userId, UUID workoutId) {
+        AiCoachingReportDocument report = requireReport(userId, workoutId);
+        ActiveLlmConfig config = requireActiveConfig();
+
+        Instant now = Instant.now(clock).truncatedTo(ChronoUnit.MILLIS);
+        List<AthleteContextDocument> recentNotes =
+            contextService.getRecentContext(userId, AthleteContextService.DEFAULT_CONTEXT_WINDOW_DAYS);
+        var volumeTrend = buildVolumeTrendForReport(userId, workoutId, report);
+        var pack = promptPackGenerator.generate(report.metricsSnapshot(), volumeTrend, recentNotes, now);
+
+        String analysisMarkdown = invokeLlmOrThrow(
+            userId, workoutId, config, "on-demand review",
+            () -> llmProviderPort.generateCoachingAnalysis(config, pack.reviewSystemPrompt(), pack.reviewUserPrompt())
+        );
+
+        return reportRepository.save(report.withCoachingAnalysis(
+            config.provider(),
+            analysisMarkdown,
+            pack.portableMarkdown(),
+            pack.estimatedTokens(),
+            now
+        ));
+    }
+
+    public AiCoachingReportDocument chatOnWorkout(UUID userId, UUID workoutId, String rawMessage) {
+        if (rawMessage == null || rawMessage.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "message is required");
+        }
+        String trimmedMessage = rawMessage.trim();
+        if (trimmedMessage.length() > MAX_CHAT_MESSAGE_CHARS) {
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "message must be at most " + MAX_CHAT_MESSAGE_CHARS + " characters"
+            );
+        }
+
+        AiCoachingReportDocument report = requireReport(userId, workoutId);
+        ActiveLlmConfig config = requireActiveConfig();
+
+        Instant now = Instant.now(clock).truncatedTo(ChronoUnit.MILLIS);
+        List<AthleteContextDocument> recentNotes =
+            contextService.getRecentContext(userId, AthleteContextService.DEFAULT_CONTEXT_WINDOW_DAYS);
+        var volumeTrend = buildVolumeTrendForReport(userId, workoutId, report);
+        String workoutContext = promptPackGenerator.buildPortableContext(
+            report.metricsSnapshot(), volumeTrend, recentNotes, now
+        );
+
+        StringBuilder seed = new StringBuilder("Here is my workout log, progression trends, and recovery notes:\n\n")
+            .append(workoutContext);
+        if (report.analysisMarkdown() != null && !report.analysisMarkdown().isBlank()) {
+            seed.append("\n\n### Current Session Review\n").append(report.analysisMarkdown());
+        }
+
+        List<LlmProviderPort.ChatTurn> turns = new java.util.ArrayList<>();
+        turns.add(new LlmProviderPort.ChatTurn("user", seed.toString()));
+        turns.add(new LlmProviderPort.ChatTurn(
+            "assistant",
+            "I've reviewed your workout log, progression trends, workload, and recovery notes. What would you like to focus on?"
+        ));
+
+        List<AiCoachingReportDocument.ChatMessage> existing = report.safeConversation();
+        int start = Math.max(0, existing.size() - MAX_CHAT_HISTORY_TURNS);
+        for (int i = start; i < existing.size(); i++) {
+            var msg = existing.get(i);
+            turns.add(new LlmProviderPort.ChatTurn(msg.role(), msg.content()));
+        }
+        turns.add(new LlmProviderPort.ChatTurn("user", trimmedMessage));
+
+        String reply = invokeLlmOrThrow(
+            userId, workoutId, config, "workout chat",
+            () -> llmProviderPort.generateChatReply(config, PromptPackGenerator.CHAT_SYSTEM_PROMPT, turns)
+        );
+
+        Instant replyTime = Instant.now(clock).truncatedTo(ChronoUnit.MILLIS);
+        List<AiCoachingReportDocument.ChatMessage> updated = new java.util.ArrayList<>(existing);
+        updated.add(new AiCoachingReportDocument.ChatMessage("user", trimmedMessage, now));
+        updated.add(new AiCoachingReportDocument.ChatMessage("assistant", reply, replyTime));
+
+        return reportRepository.save(report.withConversation(updated, replyTime));
+    }
+
+    public AiCoachingReportDocument clearWorkoutChat(UUID userId, UUID workoutId) {
+        AiCoachingReportDocument report = requireReport(userId, workoutId);
+        Instant now = Instant.now(clock).truncatedTo(ChronoUnit.MILLIS);
+        return reportRepository.save(report.withConversation(List.of(), now));
+    }
+
+    private AiCoachingReportDocument requireReport(UUID userId, UUID workoutId) {
         return reportRepository.findByUserIdAndWorkoutId(userId, workoutId)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Coaching report not found"));
     }
 
-    public AiCoachingReportDocument generateReview(UUID userId, UUID workoutId) {
-        AiCoachingReportDocument report = reportRepository.findByUserIdAndWorkoutId(userId, workoutId)
-            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Coaching report not found"));
-
-        ActiveLlmConfig config;
+    private ActiveLlmConfig requireActiveConfig() {
         try {
-            config = settingsService.resolveActiveConfig()
+            return settingsService.resolveActiveConfig()
                 .orElseThrow(() -> new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "AI coaching is currently off. Configure an AI provider and API key in Admin AI settings."
@@ -243,35 +332,41 @@ public class CoachPipelineService {
                 ex
             );
         }
+    }
 
-        Instant now = Instant.now(clock).truncatedTo(ChronoUnit.MILLIS);
+    private VolumeTrendSummary buildVolumeTrendForReport(
+        UUID userId,
+        UUID workoutId,
+        AiCoachingReportDocument report
+    ) {
         Instant anchor = report.effectiveWorkoutStartedAt();
         Instant trendCutoff = anchor.minus(VOLUME_TREND_WINDOW_DAYS, ChronoUnit.DAYS);
         List<AiCoachingReportDocument> reportsLast28Days =
             reportRepository.findReportsForVolumeWindow(userId, trendCutoff, anchor);
-        List<AthleteContextDocument> recentNotes =
-            contextService.getRecentContext(userId, AthleteContextService.DEFAULT_CONTEXT_WINDOW_DAYS);
-
-        var volumeTrend = VolumeTrendSummary.fromRecentReports(
+        return VolumeTrendSummary.fromRecentReports(
             reportsLast28Days, workoutId, report.metricsSnapshot().totalVolumeKg(), anchor
         );
-        var pack = promptPackGenerator.generate(report.metricsSnapshot(), volumeTrend, recentNotes, now);
+    }
 
-        String analysisMarkdown;
+    private String invokeLlmOrThrow(
+        UUID userId,
+        UUID workoutId,
+        ActiveLlmConfig config,
+        String operation,
+        java.util.function.Supplier<String> call
+    ) {
         try {
-            analysisMarkdown = llmProviderPort.generateCoachingAnalysis(
-                config, pack.systemPrompt(), pack.userPrompt()
-            );
+            return call.get();
         } catch (LlmInvocationException ex) {
             log.warn(
-                "On-demand LLM coaching call failed for user {} workout {} on {} ({})",
-                userId, workoutId, config.provider(), ex.getMessage()
+                "LLM {} call failed for user {} workout {} on {} ({})",
+                operation, userId, workoutId, config.provider(), ex.getMessage()
             );
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, ex.getMessage(), ex);
         } catch (CallNotPermittedException ex) {
             log.warn(
-                "LLM circuit breaker open for on-demand review user {} workout {} on {}",
-                userId, workoutId, config.provider()
+                "LLM circuit breaker open for {} user {} workout {} on {}",
+                operation, userId, workoutId, config.provider()
             );
             throw new ResponseStatusException(
                 HttpStatus.SERVICE_UNAVAILABLE,
@@ -279,14 +374,6 @@ public class CoachPipelineService {
                 ex
             );
         }
-
-        return reportRepository.save(report.withCoachingAnalysis(
-            config.provider(),
-            analysisMarkdown,
-            pack.portableMarkdown(),
-            pack.estimatedTokens(),
-            now
-        ));
     }
 
     private static String buildHeadline(WorkoutAnalyzedEvent event) {

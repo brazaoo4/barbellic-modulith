@@ -1,9 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback } from "react";
-import { ArrowLeft } from "lucide-react";
+import { BackButton } from "@/components/ui/BackButton";
 import { EmptyState, ErrorCard, LoadingCard } from "@/components/ui/EmptyState";
 import { ExerciseBlockCard } from "@/components/workouts/ExerciseBlockCard";
 import { WorkoutCoachPanel } from "@/components/coach/WorkoutCoachPanel";
@@ -25,7 +24,8 @@ export default function WorkoutPage() {
   if (!workout.data) return <LoadingCard label="Loading workout" />;
   const data = workout.data;
   const targets = new Map(summary.data?.trackedExercises.map((lift) => [lift.exerciseId, lift.suggestedNextWeightKg]));
-  return <div className="stack"><header className="row"><Link className="icon-button" href="/workouts" aria-label="Back to workouts"><ArrowLeft size={18} /></Link>
+  const trends = new Map(summary.data?.trackedExercises.map((lift) => [lift.exerciseId, lift.trend]));
+  return <div className="stack"><header className="row"><BackButton fallbackHref="/workouts" label="Back to workouts" />
     <div className="page-head"><span className="eyebrow">{fullDate(data.startedAt)} · Workout review</span><h1>{data.title}</h1>
       <p className="small muted">{formatVolume(data.totalVolumeKg, unit, false)} lifted · excludes warmups and flagged sets</p>
       {data.description && <p className="small break-words mt-1">{data.description}</p>}</div></header>
@@ -33,7 +33,9 @@ export default function WorkoutPage() {
       {!data.exercises.length && <EmptyState title="No sets recorded" />}
       {data.exercises.map((exercise) => <ExerciseBlockCard key={`${exercise.exerciseId}-${exercise.exerciseIndex}`} exercise={exercise} unit={unit}
         busy={!!pending} optimistic={pending?.exerciseId === exercise.exerciseId ? pending.anomaly : undefined}
-        target={targets.get(exercise.exerciseId)} onChange={(value) => change(workoutId, exercise.exerciseId, value)} />)}
+        target={exercise.suggestedNextWeightKg ?? targets.get(exercise.exerciseId)}
+        trend={exercise.trend ?? trends.get(exercise.exerciseId)}
+        onChange={(value) => change(workoutId, exercise.exerciseId, value)} />)}
     </div><WorkoutCoachPanel key={workoutId} workoutId={workoutId} /></div>
   </div>;
 }

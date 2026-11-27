@@ -35,22 +35,26 @@ public final class StrengthMath {
             return Math.max(0.0, lastTopSetKg);
         }
         return switch (trend) {
-            case DECLINING -> floorToStep(lastTopSetKg * 0.95, incrementKg, lastTopSetKg);
-            case PLATEAU   -> floorToStep(lastTopSetKg * 0.90, incrementKg, lastTopSetKg);
-            case GAINING, INSUFFICIENT -> {
+            case DECLINING -> roundDownStep(lastTopSetKg * 0.95, incrementKg, lastTopSetKg);
+            case GAINING, INSUFFICIENT, PLATEAU -> {
                 boolean earnedJump = lastTopSetReps >= range.max() && (lastRpe == null || lastRpe <= 8.5);
-                double target = earnedJump ? lastTopSetKg + incrementKg : lastTopSetKg;
-                yield Math.round(target / incrementKg) * incrementKg;
+                if (earnedJump) {
+                    yield Math.round((lastTopSetKg + incrementKg) / incrementKg) * incrementKg;
+                }
+                yield lastTopSetKg;
             }
         };
     }
 
-    private static double floorToStep(double targetKg, double stepKg, double previousKg) {
-        double floored = Math.floor(targetKg / stepKg) * stepKg;
+    private static double roundDownStep(double targetKg, double stepKg, double previousKg) {
+        double rounded = Math.round(targetKg / stepKg) * stepKg;
         // Prevent light exercises (e.g. 10 kg * 0.95 -> 9.5) from rounding back up to previousKg
-        if (floored >= previousKg && previousKg > stepKg) {
-            floored = previousKg - stepKg;
+        if (rounded >= previousKg && previousKg > stepKg) {
+            rounded = Math.floor((previousKg - stepKg) / stepKg) * stepKg;
+            if (rounded >= previousKg) {
+                rounded = previousKg - stepKg;
+            }
         }
-        return Math.max(stepKg, floored);
+        return Math.max(stepKg, rounded);
     }
 }

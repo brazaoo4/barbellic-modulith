@@ -27,7 +27,7 @@ public record CoachAiProperties(
         provider = provider != null ? provider : AiProviderType.PROMPT_PACK_ONLY;
         readTimeoutSeconds = readTimeoutSeconds > 0 ? readTimeoutSeconds : 45;
         maxRetries = maxRetries >= 0 ? maxRetries : 2;
-        maxResponseTokens = maxResponseTokens > 0 ? maxResponseTokens : 700;
+        maxResponseTokens = maxResponseTokens > 0 ? maxResponseTokens : 4096;
         temperature = temperature >= 0.0 && temperature <= 2.0 ? temperature : 0.3;
         ollama = Objects.requireNonNullElse(ollama, new ProviderEndpoint("http://localhost:11434/v1", "llama3.2"));
         groq = Objects.requireNonNullElse(groq, new ProviderEndpoint("https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"));

@@ -4,6 +4,10 @@ import type { AdminCoachSettingsResponse, AiProviderType, AthleteContextNoteResp
 export const getCoachStatus = () => api<CoachStatusResponse>("/coach/status");
 export const getWorkoutReport = (id: string) => api<CoachingReportResponse>(`/coach/workouts/${encodeURIComponent(id)}/report`);
 export const generateWorkoutReview = (id: string) => api<CoachingReportResponse>(`/coach/workouts/${encodeURIComponent(id)}/review`, { method: "POST" });
+export const sendWorkoutCoachChat = (id: string, message: string) =>
+  api<CoachingReportResponse>(`/coach/workouts/${encodeURIComponent(id)}/chat`, { method: "POST", body: { message } });
+export const clearWorkoutCoachChat = (id: string) =>
+  api<void>(`/coach/workouts/${encodeURIComponent(id)}/chat`, { method: "DELETE" });
 export const getPromptPack = (id: string) => api<PromptPackResponse>(`/coach/workouts/${encodeURIComponent(id)}/prompt-pack`);
 export const listContextNotes = (days = 14) => api<AthleteContextNoteResponse[]>(`/coach/context?days=${days}`);
 export const createContextNote = (text: string, relatedWorkoutId?: string) =>

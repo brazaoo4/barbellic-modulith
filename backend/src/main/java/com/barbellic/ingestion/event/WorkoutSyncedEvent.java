@@ -15,8 +15,21 @@ public record WorkoutSyncedEvent(
     @Nullable String description,
     Instant startTime,
     @Nullable Instant endTime,
-    List<SetData> sets
+    List<SetData> sets,
+    @Nullable Boolean autoGenerateReview
 ) {
+    public WorkoutSyncedEvent(
+        UUID userId,
+        String hevyWorkoutId,
+        String title,
+        @Nullable String description,
+        Instant startTime,
+        @Nullable Instant endTime,
+        List<SetData> sets
+    ) {
+        this(userId, hevyWorkoutId, title, description, startTime, endTime, sets, Boolean.TRUE);
+    }
+
     public WorkoutSyncedEvent(
         UUID userId,
         String hevyWorkoutId,
@@ -25,7 +38,11 @@ public record WorkoutSyncedEvent(
         @Nullable Instant endTime,
         List<SetData> sets
     ) {
-        this(userId, hevyWorkoutId, title, null, startTime, endTime, sets);
+        this(userId, hevyWorkoutId, title, null, startTime, endTime, sets, Boolean.TRUE);
+    }
+
+    public boolean shouldAutoGenerateReview() {
+        return !Boolean.FALSE.equals(autoGenerateReview);
     }
 
     public record SetData(

@@ -1,5 +1,6 @@
 package com.barbellic.coach.internal.llm;
 
+import com.barbellic.coach.event.AiProviderType;
 import com.barbellic.coach.internal.config.CoachAiProperties;
 import com.openai.errors.OpenAIException;
 import com.openai.errors.OpenAIServiceException;
@@ -7,6 +8,9 @@ import com.openai.errors.RateLimitException;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import org.jspecify.annotations.Nullable;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.openai.OpenAiChatModel;
 import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.stereotype.Component;
@@ -16,7 +20,9 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 
 @Component
 public class SpringAiCoachingAdapter implements LlmProviderPort {
@@ -38,14 +44,37 @@ public class SpringAiCoachingAdapter implements LlmProviderPort {
         String userPrompt
     ) {
         ChatClient chatClient = getOrCreateChatClient(config);
+        return executePromptCall(config, () -> chatClient.prompt()
+            .system(systemPrompt)
+            .user(userPrompt)
+            .call()
+            .content());
+    }
 
+    @Override
+    @CircuitBreaker(name = "llmApi")
+    public String generateChatReply(
+        ActiveLlmConfig config,
+        String systemPrompt,
+        List<ChatTurn> turns
+    ) {
+        ChatClient chatClient = getOrCreateChatClient(config);
+        List<Message> messages = turns.stream()
+            .<Message>map(turn -> "assistant".equalsIgnoreCase(turn.role())
+                ? new AssistantMessage(turn.content())
+                : new UserMessage(turn.content()))
+            .toList();
+
+        return executePromptCall(config, () -> chatClient.prompt()
+            .system(systemPrompt)
+            .messages(messages)
+            .call()
+            .content());
+    }
+
+    private static String executePromptCall(ActiveLlmConfig config, Supplier<@Nullable String> call) {
         try {
-            String content = chatClient.prompt()
-                .system(systemPrompt)
-                .user(userPrompt)
-                .call()
-                .content();
-
+            String content = call.get();
             if (content == null || content.isBlank()) {
                 throw new LlmInvocationException("Blank completion content from " + config.provider(), true);
             }
@@ -87,15 +116,21 @@ public class SpringAiCoachingAdapter implements LlmProviderPort {
             ? config.apiKey()
             : "ollama";
 
-        OpenAiChatOptions options = OpenAiChatOptions.builder()
+        OpenAiChatOptions.Builder optionsBuilder = OpenAiChatOptions.builder()
             .baseUrl(config.baseUrl())
             .apiKey(effectiveKey)
             .model(config.model())
             .temperature(properties.temperature())
             .maxTokens(properties.maxResponseTokens())
             .timeout(Duration.ofSeconds(properties.readTimeoutSeconds()))
-            .maxRetries(properties.maxRetries())
-            .build();
+            .maxRetries(properties.maxRetries());
+
+        if (config.provider() == AiProviderType.GEMINI) {
+            // Keep thinking overhead bounded so visible Markdown coaching text isn't truncated.
+            optionsBuilder.reasoningEffort("low");
+        }
+
+        OpenAiChatOptions options = optionsBuilder.build();
 
         // When openAiClient is omitted, OpenAiChatModel.builder().build() invokes OpenAiSetup.setupSyncClient(...)
         // using Spring AI's built-in SpringAiOpenAiHttpClient.

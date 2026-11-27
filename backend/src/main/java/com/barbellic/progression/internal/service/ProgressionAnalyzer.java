@@ -74,6 +74,16 @@ public class ProgressionAnalyzer {
         Map<UUID, Double> currentNonAnomalousBesByExercise,
         List<WorkoutAnalyzedEvent.AnomalyFlag> anomalies
     ) {
+        recomputeAndPublish(workout, templatesById, currentNonAnomalousBesByExercise, anomalies, true);
+    }
+
+    public void recomputeAndPublish(
+        Workout workout,
+        Map<UUID, ExerciseTemplate> templatesById,
+        Map<UUID, Double> currentNonAnomalousBesByExercise,
+        List<WorkoutAnalyzedEvent.AnomalyFlag> anomalies,
+        boolean autoGenerateReview
+    ) {
         List<WorkoutAnalyzedEvent.ExerciseInsight> insights = new ArrayList<>();
         for (var entry : templatesById.entrySet()) {
             UUID exerciseId = entry.getKey();
@@ -110,7 +120,8 @@ public class ProgressionAnalyzer {
             anomalies,
             performedExercises,
             recentSessions,
-            latestBody
+            latestBody,
+            autoGenerateReview
         ));
     }
 

@@ -60,16 +60,23 @@ class StrengthMathTest {
             .isEqualTo(100.0);
         assertThat(StrengthMath.suggestNextWeight(100.0, 8, 7.5, TrendStatus.GAINING, range, 2.5))
             .isEqualTo(100.0);
+        // Odd dumbbell increments (e.g. 44 kg) hold exact weight until earned jump
+        assertThat(StrengthMath.suggestNextWeight(44.0, 8, null, TrendStatus.GAINING, new StrengthMath.RepRange(6, 12), 2.5))
+            .isEqualTo(44.0);
     }
 
     @Test
-    @DisplayName("suggestNextWeight: applies 5% backoff on DECLINING and prevents light weights rounding back up")
+    @DisplayName("suggestNextWeight: applies gentle ~5% backoff on DECLINING and prevents light weights rounding back up")
     void suggestNextWeight_whenDeclining_shouldDeloadProperly() {
         var range = new StrengthMath.RepRange(6, 10);
 
         assertThat(StrengthMath.suggestNextWeight(100.0, 8, 8.5, TrendStatus.DECLINING, range, 2.5))
             .isEqualTo(95.0);
-        // 10.0 * 0.95 = 9.5; floorToStep ensures it steps down to 7.5 instead of rounding back to 10.0
+        assertThat(StrengthMath.suggestNextWeight(120.0, 8, null, TrendStatus.DECLINING, range, 2.5))
+            .isEqualTo(115.0);
+        assertThat(StrengthMath.suggestNextWeight(60.0, 8, null, TrendStatus.DECLINING, range, 2.5))
+            .isEqualTo(57.5);
+        // 10.0 * 0.95 = 9.5; roundDownStep ensures it steps down to 7.5 instead of rounding back to 10.0
         assertThat(StrengthMath.suggestNextWeight(10.0, 8, 8.0, TrendStatus.DECLINING, range, 2.5))
             .isEqualTo(7.5);
         // Minimum clamp to one increment step
@@ -78,12 +85,14 @@ class StrengthMathTest {
     }
 
     @Test
-    @DisplayName("suggestNextWeight: applies 10% deload on PLATEAU")
-    void suggestNextWeight_whenPlateau_shouldDeloadTenPercent() {
-        var range = new StrengthMath.RepRange(6, 10);
+    @DisplayName("suggestNextWeight: holds weight on PLATEAU until top of rep range is reached")
+    void suggestNextWeight_whenPlateau_shouldHoldOrAdvanceAtTopReps() {
+        var range = new StrengthMath.RepRange(6, 12);
 
-        assertThat(StrengthMath.suggestNextWeight(100.0, 8, 8.5, TrendStatus.PLATEAU, range, 2.5))
-            .isEqualTo(90.0);
+        assertThat(StrengthMath.suggestNextWeight(60.0, 8, null, TrendStatus.PLATEAU, range, 2.5))
+            .isEqualTo(60.0);
+        assertThat(StrengthMath.suggestNextWeight(60.0, 12, null, TrendStatus.PLATEAU, range, 2.5))
+            .isEqualTo(62.5);
     }
 
     @Test

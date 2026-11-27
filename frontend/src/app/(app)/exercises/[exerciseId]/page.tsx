@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback } from "react";
-import { ArrowLeft, ArrowUpRight } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 import { StrengthProgressChart } from "@/components/charts/StrengthProgressChart";
+import { BackButton } from "@/components/ui/BackButton";
 import { EmptyState, ErrorCard, LoadingCard } from "@/components/ui/EmptyState";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { InfoTooltip } from "@/components/ui/InfoTooltip";
@@ -50,7 +51,7 @@ export default function ExercisePage() {
   const bestSetLabel = formatTopSet(bestSet?.topWeightKg, bestSet?.topReps, unit);
   const trendInfo = describeTrend(data.trend, clean, unit);
   const targetHint = describeNextTarget(data.trend, data.suggestedNextWeightKg != null);
-  return <div className="stack"><header className="row"><Link className="icon-button" aria-label="Back to dashboard" href="/"><ArrowLeft size={18} /></Link>
+  return <div className="stack"><header className="row"><BackButton fallbackHref="/" label="Go back" />
     <div className="page-head"><span className="eyebrow">Exercise progression</span><h1>{data.exerciseTitle}</h1></div></header>
     <div className="three-metrics">
       <GlassCard>

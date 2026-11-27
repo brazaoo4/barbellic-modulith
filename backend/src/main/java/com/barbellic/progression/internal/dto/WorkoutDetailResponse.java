@@ -1,6 +1,7 @@
 package com.barbellic.progression.internal.dto;
 
 import com.barbellic.ingestion.event.SetType;
+import com.barbellic.progression.event.TrendStatus;
 import com.barbellic.progression.internal.domain.AnomalyResolution;
 import org.jspecify.annotations.Nullable;
 
@@ -30,6 +31,8 @@ public record WorkoutDetailResponse(
         @Nullable Integer restSeconds,
         boolean hasAnomalies,
         @Nullable AnomalyResolution overrideResolution,
+        @Nullable Double suggestedNextWeightKg,
+        @Nullable TrendStatus trend,
         List<WorkoutSetDetail> sets
     ) {}
 

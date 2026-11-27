@@ -54,7 +54,7 @@ export function StrengthProgressChart({ sessions, unit }: { sessions: ExerciseSe
       <div className="spread">
         <div className="row">
           <h2>Lift Progress</h2>
-          <InfoTooltip label="How lift progress metrics work">
+          <InfoTooltip align="left" label="How lift progress metrics work">
             Top weight shows your heaviest working set per session; Volume tracks total working kg lifted; Est. 1RM uses Brzycki (1–12 reps).
           </InfoTooltip>
         </div>

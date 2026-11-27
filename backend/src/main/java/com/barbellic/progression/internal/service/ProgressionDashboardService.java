@@ -3,6 +3,7 @@ package com.barbellic.progression.internal.service;
 import com.barbellic.ingestion.event.SetType;
 import com.barbellic.progression.event.TrendStatus;
 import com.barbellic.progression.internal.domain.*;
+import com.barbellic.progression.internal.domain.math.StrengthMath;
 import com.barbellic.progression.internal.dto.DashboardResponse;
 import com.barbellic.progression.internal.dto.ExerciseDetailResponse;
 import com.barbellic.progression.internal.dto.WeeklyVolumePoint;
@@ -96,6 +97,7 @@ public class ProgressionDashboardService {
             .mapToDouble(w -> w.getTotalVolumeKg().doubleValue())
             .sum();
 
+        Instant now = Instant.now();
         List<ExerciseProgressionState> states = stateRepository.findByIdUserId(userId);
         List<UUID> exerciseIds = states.stream().map(s -> s.getId().getExerciseId()).toList();
         Map<UUID, ExerciseTemplate> templatesById = templateRepository.findAllById(exerciseIds).stream()
@@ -108,20 +110,30 @@ public class ProgressionDashboardService {
                     Function.identity(),
                     (a, _) -> a
                 ));
+        Map<UUID, WorkoutSetRepository.ExerciseActivityProjection> activityByExerciseId = exerciseIds.isEmpty()
+            ? Map.of()
+            : workoutSetRepository.findExerciseActivityStatsByUserId(userId, now.minus(60, ChronoUnit.DAYS)).stream()
+                .collect(Collectors.toMap(
+                    WorkoutSetRepository.ExerciseActivityProjection::getExerciseId,
+                    Function.identity(),
+                    (a, _) -> a
+                ));
 
         List<DashboardResponse.ExerciseProgressionSummary> tracked = states.stream()
             .map(s -> {
                 UUID exerciseId = s.getId().getExerciseId();
                 ExerciseTemplate tpl = templatesById.get(exerciseId);
                 WorkoutSetRepository.LatestExerciseTopSetProjection topSet = latestTopSetsByExerciseId.get(exerciseId);
+                Double topWeight = topSet != null && topSet.getTopWeightKg() != null ? topSet.getTopWeightKg().doubleValue() : null;
+                Integer topReps = topSet != null ? topSet.getTopReps() : null;
                 return new DashboardResponse.ExerciseProgressionSummary(
                     exerciseId,
                     tpl != null ? tpl.getTitle() : "Unknown Exercise",
                     s.getBestE1rmKg() != null ? s.getBestE1rmKg().doubleValue() : null,
                     s.getTrendStatus(),
-                    (s.getSuggestedNextWeightKg() != null) ? s.getSuggestedNextWeightKg().doubleValue() : null,
-                    topSet != null && topSet.getTopWeightKg() != null ? topSet.getTopWeightKg().doubleValue() : null,
-                    topSet != null ? topSet.getTopReps() : null,
+                    resolveEffectiveNextWeight(s, topWeight, topReps),
+                    topWeight,
+                    topReps,
                     s.getUpdatedAt()
                 );
             })
@@ -129,6 +141,11 @@ public class ProgressionDashboardService {
                 Comparator.comparing(
                         (DashboardResponse.ExerciseProgressionSummary s) ->
                             s.lastTopWeightKg() == null && s.bestE1rmKg() == null
+                    )
+                    .thenComparing(
+                        Comparator.comparingDouble((DashboardResponse.ExerciseProgressionSummary s) ->
+                            relevanceScore(s, activityByExerciseId.get(s.exerciseId()), now)
+                        ).reversed()
                     )
                     .thenComparing(
                         DashboardResponse.ExerciseProgressionSummary::updatedAt,
@@ -216,6 +233,23 @@ public class ProgressionDashboardService {
             : templateRepository.findAllById(distinctExerciseIds).stream()
                 .collect(Collectors.toMap(ExerciseTemplate::getId, Function.identity()));
 
+        List<ExerciseProgressionStateId> stateIds = distinctExerciseIds.stream()
+            .map(exId -> new ExerciseProgressionStateId(userId, exId))
+            .toList();
+        Map<UUID, ExerciseProgressionState> statesByExerciseId = stateIds.isEmpty()
+            ? Map.of()
+            : stateRepository.findAllById(stateIds).stream()
+                .collect(Collectors.toMap(s -> s.getId().getExerciseId(), Function.identity(), (a, _) -> a));
+
+        Map<UUID, WorkoutSetRepository.LatestExerciseTopSetProjection> latestTopSetsByExerciseId = distinctExerciseIds.isEmpty()
+            ? Map.of()
+            : workoutSetRepository.findLatestNonAnomalousTopSetsByUserId(userId).stream()
+                .collect(Collectors.toMap(
+                    WorkoutSetRepository.LatestExerciseTopSetProjection::getExerciseId,
+                    Function.identity(),
+                    (a, _) -> a
+                ));
+
         Map<String, AnomalyResolution> overridesByKey = overrideRepository
             .findByIdUserIdAndIdHevyWorkoutId(userId, workout.getHevyWorkoutId())
             .stream()
@@ -269,6 +303,10 @@ public class ProgressionDashboardService {
                 .toList();
 
             WorkoutSet firstSet = sets.getFirst();
+            ExerciseProgressionState exState = statesByExerciseId.get(key.exerciseId());
+            WorkoutSetRepository.LatestExerciseTopSetProjection topSet = latestTopSetsByExerciseId.get(key.exerciseId());
+            Double topW = topSet != null && topSet.getTopWeightKg() != null ? topSet.getTopWeightKg().doubleValue() : null;
+            Integer topR = topSet != null ? topSet.getTopReps() : null;
             exercises.add(new WorkoutDetailResponse.WorkoutExerciseDetail(
                 key.exerciseId(),
                 exerciseTitle,
@@ -280,6 +318,8 @@ public class ProgressionDashboardService {
                 firstSet.getRestSeconds(),
                 blockHasAnomalies,
                 overrideResolution,
+                resolveEffectiveNextWeight(exState, topW, topR),
+                exState != null ? exState.getTrendStatus() : null,
                 setDetails
             ));
         }
@@ -341,16 +381,68 @@ public class ProgressionDashboardService {
         List<ExerciseDetailResponse.ExerciseSessionPoint> sessionsOldestFirst = new ArrayList<>(pointsNewestFirst);
         Collections.reverse(sessionsOldestFirst);
 
+        ExerciseDetailResponse.ExerciseSessionPoint latestCleanPoint = pointsNewestFirst.stream()
+            .filter(p -> !p.anomalous() && p.topWeightKg() != null && p.topReps() != null)
+            .findFirst()
+            .orElse(null);
+
         return new ExerciseDetailResponse(
             exerciseId,
             template.getTitle(),
             state != null && state.getBestE1rmKg() != null ? state.getBestE1rmKg().doubleValue() : null,
             state != null ? state.getTrendStatus() : TrendStatus.INSUFFICIENT,
-            state != null && state.getSuggestedNextWeightKg() != null ? state.getSuggestedNextWeightKg().doubleValue() : null,
+            resolveEffectiveNextWeight(
+                state,
+                latestCleanPoint != null ? latestCleanPoint.topWeightKg() : null,
+                latestCleanPoint != null ? latestCleanPoint.topReps() : null
+            ),
             state != null ? state.getUpdatedAt() : null,
             sessionsOldestFirst,
             flaggedSessions
         );
+    }
+
+    private static @Nullable Double resolveEffectiveNextWeight(
+        @Nullable ExerciseProgressionState state,
+        @Nullable Double topWeightKg,
+        @Nullable Integer topReps
+    ) {
+        Double stored = (state != null && state.getSuggestedNextWeightKg() != null)
+            ? state.getSuggestedNextWeightKg().doubleValue()
+            : null;
+        TrendStatus trend = state != null ? state.getTrendStatus() : TrendStatus.INSUFFICIENT;
+        if (topWeightKg != null && topWeightKg > 0 && topReps != null && topReps > 0) {
+            if (stored == null || (trend == TrendStatus.PLATEAU && stored < topWeightKg)) {
+                return StrengthMath.suggestNextWeight(
+                    topWeightKg,
+                    topReps,
+                    null,
+                    trend,
+                    new StrengthMath.RepRange(6, 12),
+                    2.5
+                );
+            }
+        }
+        return stored;
+    }
+
+    private static double relevanceScore(
+        DashboardResponse.ExerciseProgressionSummary summary,
+        WorkoutSetRepository.@Nullable ExerciseActivityProjection activity,
+        Instant now
+    ) {
+        int recent = activity != null ? activity.getRecentSessions() : 0;
+        int total = activity != null ? activity.getTotalSessions() : 0;
+        Instant lastAt = (activity != null && activity.getLastPerformedAt() != null)
+            ? activity.getLastPerformedAt()
+            : summary.updatedAt();
+        double recencyBoost = 0.0;
+        if (lastAt != null) {
+            long daysAgo = Math.max(0L, ChronoUnit.DAYS.between(lastAt, now));
+            recencyBoost = Math.max(0.0, 8.0 * (1.0 - daysAgo / 90.0));
+        }
+        double trendBoost = summary.trend() != TrendStatus.INSUFFICIENT ? 10.0 : 0.0;
+        return (recent * 5.0) + (Math.min(total, 30) * 1.5) + trendBoost + recencyBoost;
     }
 
     @Transactional(readOnly = true)

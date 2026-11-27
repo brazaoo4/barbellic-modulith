@@ -161,6 +161,18 @@ test("exercise progress separates flagged sessions and coach keeps its note feed
   await expect(page.getByText("100 kg × 5", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("Lifting heavier over your last 5 sessions")).toBeVisible();
   await expect(page.getByRole("button", { name: "How trend is calculated" })).toBeVisible();
+  await page.getByRole("button", { name: "How trend is calculated" }).click();
+  await expect(page.locator(".info-tip p")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  const tipBox = await page.locator(".info-tip p").boundingBox();
+  expect(tipBox).not.toBeNull();
+  const hitInsideTip = await page.evaluate(
+    ({ x, y }) => Boolean(document.elementFromPoint(x, y)?.closest(".info-tip")),
+    { x: tipBox!.x + tipBox!.width / 2, y: tipBox!.y + tipBox!.height - 6 },
+  );
+  expect(hitInsideTip).toBe(true);
+  await page.getByRole("heading", { name: "Barbell Bench Press" }).click();
+  await expect(page.locator(".info-tip p")).toHaveCount(0);
   await expect(page.getByRole("radio", { name: "Top weight" })).toBeChecked();
   await expect(page.locator("[data-series=flagged]")).toHaveCount(1);
   await capture(page, info, "exercise");
@@ -184,6 +196,14 @@ test("exercise progress separates flagged sessions and coach keeps its note feed
   await expect(page.getByText(/No AI review generated for this workout yet/)).toBeVisible();
   await page.getByRole("button", { name: "Generate AI review" }).click();
   await expect(page.getByRole("heading", { name: "Session review" })).toBeVisible();
+  await expect(page.getByText("102.5 kg").first()).toBeVisible();
+  await page.getByLabel("Ask your coach").fill("Should I add weight next session?");
+  await page.getByRole("button", { name: "Send message" }).click();
+  await expect(page.getByText("Hold 100 kg until you hit 8 clean reps.")).toBeVisible();
+  await page.getByRole("link", { name: "Barbell Bench Press" }).first().click();
+  await expect(page).toHaveURL(new RegExp(`/exercises/${exerciseId}$`));
+  await page.getByRole("button", { name: "Go back" }).click();
+  await expect(page).toHaveURL(new RegExp(`/workouts/${workoutId}(#.*)?$`));
   await page.getByRole("button", { name: "Copy Prompt Pack", exact: true }).click();
   await expect(page.getByText("Prompt Pack copied.")).toBeVisible();
   expect((await page.evaluate(() => navigator.clipboard.readText())).replace(/\r\n/g, "\n")).toBe(state.report.portablePromptPackMarkdown);

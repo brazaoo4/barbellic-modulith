@@ -95,9 +95,9 @@ export function describeTrend(
   return { summary, detail };
 }
 
-export function describeNextTarget(trend: TrendStatus, hasTarget: boolean): string | null {
+export function describeNextTarget(trend: TrendStatus | null | undefined, hasTarget: boolean): string | null {
   if (!hasTarget) return null;
   if (trend === "DECLINING") return "Lighter target to help you recover";
-  if (trend === "PLATEAU") return "Lighter reset to break the plateau";
+  if (trend === "PLATEAU") return "Hold weight and aim for more reps";
   return "Based on your last working set";
 }

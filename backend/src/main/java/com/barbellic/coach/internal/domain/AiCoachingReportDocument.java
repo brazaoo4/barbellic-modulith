@@ -42,8 +42,43 @@ public record AiCoachingReportDocument(
     String portablePromptPackMarkdown,
     int estimatedPromptTokens,
     WorkoutMetricsSnapshot metricsSnapshot,
-    Instant generatedAt
+    Instant generatedAt,
+    @Nullable List<ChatMessage> conversation
 ) {
+    public static final int MAX_CONVERSATION_MESSAGES = 20;
+
+    public AiCoachingReportDocument(
+        @Nullable String id,
+        UUID userId,
+        UUID workoutId,
+        String hevyWorkoutId,
+        @Nullable Instant workoutStartedAt,
+        AiProviderType modelProvider,
+        boolean fallbackUsed,
+        @Nullable String fallbackReason,
+        @Nullable String analysisMarkdown,
+        String portablePromptPackMarkdown,
+        int estimatedPromptTokens,
+        WorkoutMetricsSnapshot metricsSnapshot,
+        Instant generatedAt
+    ) {
+        this(
+            id, userId, workoutId, hevyWorkoutId, workoutStartedAt,
+            modelProvider, fallbackUsed, fallbackReason, analysisMarkdown,
+            portablePromptPackMarkdown, estimatedPromptTokens, metricsSnapshot, generatedAt, List.of()
+        );
+    }
+
+    public record ChatMessage(
+        String role,
+        String content,
+        Instant createdAt
+    ) {}
+
+    public List<ChatMessage> safeConversation() {
+        return conversation != null ? conversation : List.of();
+    }
+
     public Instant effectiveWorkoutStartedAt() {
         return workoutStartedAt != null ? workoutStartedAt : generatedAt;
     }
@@ -256,7 +291,8 @@ public record AiCoachingReportDocument(
             portablePromptPackMarkdown,
             estimatedPromptTokens,
             metricsSnapshot,
-            generatedAt.truncatedTo(ChronoUnit.MILLIS)
+            generatedAt.truncatedTo(ChronoUnit.MILLIS),
+            List.of()
         );
     }
 
@@ -278,7 +314,8 @@ public record AiCoachingReportDocument(
             freshPromptPackMarkdown,
             freshEstimatedTokens,
             metricsSnapshot,
-            refreshedAt.truncatedTo(ChronoUnit.MILLIS)
+            refreshedAt.truncatedTo(ChronoUnit.MILLIS),
+            safeConversation()
         );
     }
 
@@ -302,7 +339,33 @@ public record AiCoachingReportDocument(
             freshPromptPackMarkdown,
             freshEstimatedTokens,
             metricsSnapshot,
-            refreshedAt.truncatedTo(ChronoUnit.MILLIS)
+            refreshedAt.truncatedTo(ChronoUnit.MILLIS),
+            safeConversation()
+        );
+    }
+
+    public AiCoachingReportDocument withConversation(
+        List<ChatMessage> updatedConversation,
+        Instant updatedAt
+    ) {
+        List<ChatMessage> trimmed = updatedConversation.size() > MAX_CONVERSATION_MESSAGES
+            ? List.copyOf(updatedConversation.subList(updatedConversation.size() - MAX_CONVERSATION_MESSAGES, updatedConversation.size()))
+            : List.copyOf(updatedConversation);
+        return new AiCoachingReportDocument(
+            id,
+            userId,
+            workoutId,
+            hevyWorkoutId,
+            workoutStartedAt,
+            modelProvider,
+            fallbackUsed,
+            fallbackReason,
+            analysisMarkdown,
+            portablePromptPackMarkdown,
+            estimatedPromptTokens,
+            metricsSnapshot,
+            updatedAt.truncatedTo(ChronoUnit.MILLIS),
+            trimmed
         );
     }
 }

@@ -173,6 +173,77 @@ class ProgressionDashboardServiceTest {
     }
 
     @Test
+    @DisplayName("getDashboard: ranks frequently trained staple lifts ahead of one-off exercises and repairs legacy PLATEAU deload targets")
+    void getDashboard_ranksRelevantExercisesFirstAndRefreshesPlateauTarget() {
+        UUID stapleId = UUID.randomUUID();
+        UUID oneOffId = UUID.randomUUID();
+
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get("cache:dashboard:" + userA)).thenReturn(null);
+        when(workoutRepository.findRecentWorkoutSummariesSince(eq(userA), any())).thenReturn(List.of());
+
+        var oneOffState = new ExerciseProgressionState(
+            new ExerciseProgressionStateId(userA, oneOffId),
+            new BigDecimal("40.00"),
+            TrendStatus.INSUFFICIENT,
+            new BigDecimal("35.00")
+        );
+        ReflectionTestUtils.setField(oneOffState, "updatedAt", Instant.parse("2026-11-26T10:00:00Z"));
+
+        // Legacy PLATEAU row had 10% deload (52.5) stored even though top set is 60 kg
+        var stapleState = new ExerciseProgressionState(
+            new ExerciseProgressionStateId(userA, stapleId),
+            new BigDecimal("86.40"),
+            TrendStatus.PLATEAU,
+            new BigDecimal("52.50")
+        );
+        ReflectionTestUtils.setField(stapleState, "updatedAt", Instant.parse("2026-11-22T10:00:00Z"));
+
+        when(stateRepository.findByIdUserId(userA)).thenReturn(List.of(oneOffState, stapleState));
+        var oneOffTpl = new ExerciseTemplate(userA, "tpl_oneoff", "tpl_oneoff", "One-Off Curl");
+        ReflectionTestUtils.setField(oneOffTpl, "id", oneOffId);
+        var stapleTpl = new ExerciseTemplate(userA, "tpl_legext", "tpl_legext", "Leg Extension (Machine)");
+        ReflectionTestUtils.setField(stapleTpl, "id", stapleId);
+        when(templateRepository.findAllById(any())).thenReturn(List.of(oneOffTpl, stapleTpl));
+
+        when(workoutSetRepository.findLatestNonAnomalousTopSetsByUserId(userA)).thenReturn(List.of(
+            new WorkoutSetRepository.LatestExerciseTopSetProjection() {
+                @Override public UUID getExerciseId() { return oneOffId; }
+                @Override public BigDecimal getTopWeightKg() { return new BigDecimal("35.00"); }
+                @Override public Integer getTopReps() { return 8; }
+            },
+            new WorkoutSetRepository.LatestExerciseTopSetProjection() {
+                @Override public UUID getExerciseId() { return stapleId; }
+                @Override public BigDecimal getTopWeightKg() { return new BigDecimal("60.00"); }
+                @Override public Integer getTopReps() { return 8; }
+            }
+        ));
+        when(workoutSetRepository.findExerciseActivityStatsByUserId(eq(userA), any())).thenReturn(List.of(
+            new WorkoutSetRepository.ExerciseActivityProjection() {
+                @Override public UUID getExerciseId() { return oneOffId; }
+                @Override public int getTotalSessions() { return 1; }
+                @Override public int getRecentSessions() { return 1; }
+                @Override public Instant getLastPerformedAt() { return Instant.parse("2026-11-26T10:00:00Z"); }
+            },
+            new WorkoutSetRepository.ExerciseActivityProjection() {
+                @Override public UUID getExerciseId() { return stapleId; }
+                @Override public int getTotalSessions() { return 18; }
+                @Override public int getRecentSessions() { return 5; }
+                @Override public Instant getLastPerformedAt() { return Instant.parse("2026-11-22T10:00:00Z"); }
+            }
+        ));
+        when(progressionAnalyzer.computeAcwr(userA))
+            .thenReturn(new AcwrResult(5000.0, 4000.0, 1.25, AcwrZone.SWEET_SPOT));
+
+        DashboardResponse result = dashboardService.getDashboard(userA);
+
+        assertThat(result.trackedExercises()).hasSize(2);
+        assertThat(result.trackedExercises().get(0).exerciseTitle()).isEqualTo("Leg Extension (Machine)");
+        assertThat(result.trackedExercises().get(0).suggestedNextWeightKg()).isEqualTo(60.0);
+        assertThat(result.trackedExercises().get(1).exerciseTitle()).isEqualTo("One-Off Curl");
+    }
+
+    @Test
     @DisplayName("toggleSetAnomaly: updates flag, persists CONFIRMED_REAL override, recomputes progression, and evicts cache")
     void toggleSetAnomaly_ownedSet_shouldPersistOverrideAndEvictCache() {
         UUID setId = UUID.randomUUID();

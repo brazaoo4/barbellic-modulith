@@ -75,7 +75,7 @@ barbellic:
     api-key: ${BARBELLIC_AI_API_KEY:}
     read-timeout-seconds: 45
     max-retries: 2
-    max-response-tokens: 700
+    max-response-tokens: 4096
     temperature: 0.3
     gemini:
       base-url: https://generativelanguage.googleapis.com/v1beta/openai/

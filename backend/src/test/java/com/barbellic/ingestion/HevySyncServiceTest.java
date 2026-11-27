@@ -211,4 +211,43 @@ class HevySyncServiceTest {
         verify(connectionRepository, never()).save(any());
         verifyNoInteractions(eventPublisher);
     }
+
+    @Test
+    @DisplayName("syncUserWorkouts: bulk sync only enables autoGenerateReview on the latest 5 sessions")
+    void syncUserWorkouts_bulkSync_onlyAutoReviewsLatestFiveSessions() throws Exception {
+        HevyConnection connection = new HevyConnection(userId, AuthType.PRO_API_KEY, ConnectionStatus.CONNECTED, "hevy_u1");
+        when(connectionRepository.findByUserId(userId)).thenReturn(Optional.of(connection));
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get("auth:hevy:token:" + userId)).thenReturn("enc_pro_key");
+        when(encryptor.decrypt("enc_pro_key")).thenReturn("plain_pro_key");
+
+        List<HevyWorkoutsResponse.HevyWorkout> workouts = new java.util.ArrayList<>();
+        for (int i = 1; i <= 8; i++) {
+            String day = String.format("2026-10-%02dT10:00:00Z", i);
+            workouts.add(new HevyWorkoutsResponse.HevyWorkout(
+                "w_" + i,
+                "Workout " + i,
+                day,
+                null,
+                List.of(new HevyWorkoutsResponse.HevySet("Bench Press", 0, 80.0 + i, 8, 8.0))
+            ));
+        }
+        // Provide newest -> oldest to also confirm chronological publication ordering
+        List<HevyWorkoutsResponse.HevyWorkout> reversed = new java.util.ArrayList<>(workouts);
+        java.util.Collections.reverse(reversed);
+        when(resilientHevyClient.fetchWorkouts(eq(userId), eq("plain_pro_key"), eq(AuthType.PRO_API_KEY), isNull()))
+            .thenReturn(new HevyWorkoutsResponse(1, 1, reversed));
+
+        HevySyncService.SyncResult result = syncService.syncUserWorkouts(userId);
+        assertThat(result.workoutsSynced()).isEqualTo(8);
+
+        ArgumentCaptor<WorkoutSyncedEvent> eventCaptor = ArgumentCaptor.forClass(WorkoutSyncedEvent.class);
+        verify(eventPublisher, times(8)).publishEvent(eventCaptor.capture());
+
+        List<WorkoutSyncedEvent> published = eventCaptor.getAllValues();
+        assertThat(published.get(0).hevyWorkoutId()).isEqualTo("w_1");
+        assertThat(published.get(7).hevyWorkoutId()).isEqualTo("w_8");
+        assertThat(published.subList(0, 3)).allSatisfy(ev -> assertThat(ev.shouldAutoGenerateReview()).isFalse());
+        assertThat(published.subList(3, 8)).allSatisfy(ev -> assertThat(ev.shouldAutoGenerateReview()).isTrue());
+    }
 }

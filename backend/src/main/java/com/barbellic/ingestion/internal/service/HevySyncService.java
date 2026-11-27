@@ -31,6 +31,13 @@ import java.util.UUID;
 public class HevySyncService {
     private static final Logger log = LoggerFactory.getLogger(HevySyncService.class);
     private static final Duration SYNC_LOOKBACK = Duration.ofDays(3);
+    public static final int MAX_AUTO_AI_REVIEWS_PER_SYNC = 5;
+
+    private record PendingWorkoutEvent(
+        HevyWorkoutsResponse.HevyWorkout workout,
+        String hash,
+        java.util.Optional<HevyWorkoutSyncData> existingState
+    ) {}
 
     private final HevyConnectionRepository connectionRepository;
     private final HevyWorkoutSyncDataRepository syncDataRepository;
@@ -96,7 +103,23 @@ public class HevySyncService {
             List<HevyWorkoutsResponse.HevyWorkout> chronological = new ArrayList<>(response.workouts());
             chronological.sort(java.util.Comparator.comparing(w -> Instant.parse(w.startTime())));
 
+            List<PendingWorkoutEvent> pending = new ArrayList<>();
             for (var workout : chronological) {
+                String hash = contentHash(workout);
+                var state = syncDataRepository.findById(new HevyWorkoutSyncDataId(userId, workout.id()));
+                if (state.isPresent() && state.get().getPayloadHash().equals(hash)) {
+                    continue;
+                }
+                pending.add(new PendingWorkoutEvent(workout, hash, state));
+            }
+
+            // Cap automatic LLM calls to the most recent MAX_AUTO_AI_REVIEWS_PER_SYNC sessions so bulk imports don't flood the AI API.
+            int autoReviewStartIdx = Math.max(0, pending.size() - MAX_AUTO_AI_REVIEWS_PER_SYNC);
+            for (int i = 0; i < pending.size(); i++) {
+                var item = pending.get(i);
+                var workout = item.workout();
+                boolean autoReview = i >= autoReviewStartIdx;
+
                 List<WorkoutSyncedEvent.SetData> sets = new ArrayList<>();
                 if (workout.sets() != null) {
                     for (var s : workout.sets()) {
@@ -127,17 +150,13 @@ public class HevySyncService {
                     workout.description(),
                     Instant.parse(workout.startTime()),
                     workout.endTime() != null ? Instant.parse(workout.endTime()) : null,
-                    sets
+                    sets,
+                    autoReview
                 );
 
-                String hash = contentHash(workout);
-                var state = syncDataRepository.findById(new HevyWorkoutSyncDataId(userId, workout.id()));
-                if (state.isPresent() && state.get().getPayloadHash().equals(hash)) {
-                    continue;
-                }
                 eventPublisher.publishEvent(event);   // outbox row
-                syncDataRepository.save(state.map(s -> s.withHash(hash))
-                    .orElseGet(() -> new HevyWorkoutSyncData(userId, workout.id(), hash)));  // same transaction
+                syncDataRepository.save(item.existingState().map(s -> s.withHash(item.hash()))
+                    .orElseGet(() -> new HevyWorkoutSyncData(userId, workout.id(), item.hash())));  // same transaction
                 count++;
             }
         }

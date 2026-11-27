@@ -14,6 +14,7 @@ import com.barbellic.identity.AuthenticatedUser;
 import com.barbellic.identity.CurrentUser;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -29,6 +30,8 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/v1/coach")
 public class CoachController {
+
+    public record CoachChatRequest(@org.jspecify.annotations.Nullable String message) {}
 
     private final CoachPipelineService pipelineService;
     private final AthleteContextService contextService;
@@ -79,6 +82,28 @@ public class CoachController {
     ) {
         AiCoachingReportDocument report = pipelineService.generateReview(user.userId(), workoutId);
         return ResponseEntity.ok(CoachingReportResponse.fromDocument(report));
+    }
+
+    @PostMapping("/workouts/{workoutId}/chat")
+    public ResponseEntity<CoachingReportResponse> chatOnWorkout(
+        @CurrentUser AuthenticatedUser user,
+        @PathVariable UUID workoutId,
+        @RequestBody CoachChatRequest request
+    ) {
+        if (request == null || request.message() == null || request.message().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "message is required");
+        }
+        AiCoachingReportDocument report = pipelineService.chatOnWorkout(user.userId(), workoutId, request.message());
+        return ResponseEntity.ok(CoachingReportResponse.fromDocument(report));
+    }
+
+    @DeleteMapping("/workouts/{workoutId}/chat")
+    public ResponseEntity<Void> clearWorkoutChat(
+        @CurrentUser AuthenticatedUser user,
+        @PathVariable UUID workoutId
+    ) {
+        pipelineService.clearWorkoutChat(user.userId(), workoutId);
+        return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/context")

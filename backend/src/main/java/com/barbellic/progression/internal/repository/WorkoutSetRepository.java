@@ -31,6 +31,13 @@ public interface WorkoutSetRepository extends JpaRepository<WorkoutSet, UUID> {
         @Nullable Integer getTopReps();
     }
 
+    interface ExerciseActivityProjection {
+        UUID getExerciseId();
+        int getTotalSessions();
+        int getRecentSessions();
+        @Nullable Instant getLastPerformedAt();
+    }
+
     interface ExerciseSessionHistoryProjection {
         UUID getWorkoutId();
         String getHevyWorkoutId();
@@ -106,16 +113,31 @@ public interface WorkoutSetRepository extends JpaRepository<WorkoutSet, UUID> {
     WHERE w.user_id = :userId
       AND ws.exercise_id = :exerciseId
       AND ws.is_anomaly = FALSE
-      AND ws.calculated_e1rm IS NOT NULL
       AND ws.weight_kg IS NOT NULL
       AND ws.reps IS NOT NULL
       AND ws.set_type <> 'WARMUP'
-    ORDER BY w.started_at DESC, ws.calculated_e1rm DESC
+    ORDER BY w.started_at DESC, ws.weight_kg DESC NULLS LAST, ws.reps DESC NULLS LAST, ws.set_index ASC
     LIMIT 1
     """, nativeQuery = true)
     Optional<TopSetProjection> findLatestNonAnomalousTopSet(
         @Param("userId") UUID userId,
         @Param("exerciseId") UUID exerciseId
+    );
+
+    @Query(value = """
+    SELECT ws.exercise_id AS exerciseId,
+           CAST(COUNT(DISTINCT w.id) AS INT) AS totalSessions,
+           CAST(COUNT(DISTINCT w.id) FILTER (WHERE w.started_at >= :recentCutoff) AS INT) AS recentSessions,
+           MAX(w.started_at) AS lastPerformedAt
+    FROM workout_sets ws
+    JOIN workouts w ON w.id = ws.workout_id
+    WHERE w.user_id = :userId
+      AND ws.is_anomaly = FALSE
+    GROUP BY ws.exercise_id
+    """, nativeQuery = true)
+    List<ExerciseActivityProjection> findExerciseActivityStatsByUserId(
+        @Param("userId") UUID userId,
+        @Param("recentCutoff") Instant recentCutoff
     );
 
     @Query(value = """

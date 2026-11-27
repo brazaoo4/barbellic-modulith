@@ -323,4 +323,65 @@ class CoachPipelineServiceTest {
 
         verify(reportRepository, never()).save(any());
     }
+
+    @Test
+    @DisplayName("processWorkoutAnalyzed: autoGenerateReview=false saves Prompt Pack without calling LLM or sending notifications")
+    void process_autoGenerateReviewFalse_skipsLlmAndNotification() {
+        var silentEvent = new WorkoutAnalyzedEvent(
+            userA, workoutId, "hevy_hist_1",
+            "Old Push", null, workoutStartedAt, null,
+            6000.0, AcwrZone.SWEET_SPOT, 1.0, 6000.0, 6000.0,
+            sampleEvent().exercises(), sampleEvent().anomalies(),
+            List.of(), List.of(), null, false
+        );
+        when(reportRepository.findByUserIdAndWorkoutId(userA, workoutId)).thenReturn(Optional.empty());
+        when(contextService.getRecentContext(eq(userA), anyInt())).thenReturn(List.of());
+        when(reportRepository.findReportsForVolumeWindow(eq(userA), any(), eq(workoutStartedAt)))
+            .thenReturn(List.of());
+        when(reportRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        AiCoachingReportDocument result = pipelineService.processWorkoutAnalyzed(silentEvent);
+
+        assertThat(result.modelProvider()).isEqualTo(AiProviderType.PROMPT_PACK_ONLY);
+        assertThat(result.analysisMarkdown()).isNull();
+        assertThat(result.portablePromptPackMarkdown()).isNotBlank();
+        verifyNoInteractions(llmProviderPort, coachEventPublisher);
+    }
+
+    @Test
+    @DisplayName("chatOnWorkout & clearWorkoutChat: sends workout-grounded turns and persists conversation")
+    void chatOnWorkout_persistsConversationAndClearsCleanly() {
+        var existing = AiCoachingReportDocument.createOrReplace(
+            "rep_chat", userA, workoutId, "hevy_w_1", workoutStartedAt,
+            AiProviderType.GEMINI, false, null, "## Session Verdict\nGood push.", "pack", 100,
+            AiCoachingReportDocument.WorkoutMetricsSnapshot.fromEvent(sampleEvent()),
+            fixedNow.minusSeconds(600)
+        );
+        when(reportRepository.findByUserIdAndWorkoutId(userA, workoutId)).thenReturn(Optional.of(existing));
+        when(settingsService.resolveActiveConfig()).thenReturn(Optional.of(
+            new ActiveLlmConfig(AiProviderType.GEMINI, "https://generativelanguage.googleapis.com/v1beta/openai/", "gemini-3.5-flash-lite", "key")
+        ));
+        when(reportRepository.findReportsForVolumeWindow(eq(userA), any(), eq(workoutStartedAt)))
+            .thenReturn(List.of(existing));
+        when(contextService.getRecentContext(eq(userA), anyInt())).thenReturn(List.of());
+        when(llmProviderPort.generateChatReply(any(), any(), any())).thenReturn("Stay at 150 kg for 6–8 reps next week.");
+        when(reportRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        AiCoachingReportDocument updated = pipelineService.chatOnWorkout(userA, workoutId, "What should I lift next week?");
+
+        assertThat(updated.safeConversation()).hasSize(2);
+        assertThat(updated.safeConversation().get(0).role()).isEqualTo("user");
+        assertThat(updated.safeConversation().get(0).content()).isEqualTo("What should I lift next week?");
+        assertThat(updated.safeConversation().get(1).role()).isEqualTo("assistant");
+        assertThat(updated.safeConversation().get(1).content()).isEqualTo("Stay at 150 kg for 6–8 reps next week.");
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<LlmProviderPort.ChatTurn>> turnsCaptor = ArgumentCaptor.forClass(List.class);
+        verify(llmProviderPort).generateChatReply(any(), eq(PromptPackGenerator.CHAT_SYSTEM_PROMPT), turnsCaptor.capture());
+        assertThat(turnsCaptor.getValue().getFirst().content()).contains("Current Session Review").contains("Good push.");
+        assertThat(turnsCaptor.getValue().getLast().content()).isEqualTo("What should I lift next week?");
+
+        AiCoachingReportDocument cleared = pipelineService.clearWorkoutChat(userA, workoutId);
+        assertThat(cleared.safeConversation()).isEmpty();
+    }
 }

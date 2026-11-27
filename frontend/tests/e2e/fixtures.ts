@@ -40,10 +40,10 @@ function fixtures() {
   const detail: WorkoutDetailResponse = {
     workoutId, hevyWorkoutId: "hevy-1", title: "Upper Push", startedAt: date, endedAt: history[0].endedAt, totalVolumeKg: 0, hasAnomalies: true,
     exercises: [
-      { exerciseId, exerciseTitle: set.exerciseTitle, exerciseIndex: 0, hasAnomalies: true, overrideResolution: null, sets: [
+      { exerciseId, exerciseTitle: set.exerciseTitle, exerciseIndex: 0, hasAnomalies: true, overrideResolution: null, suggestedNextWeightKg: 102.5, trend: "GAINING", sets: [
         { ...set, setId: "warmup", setType: "WARMUP", weightKg: 40, calculatedE1rm: null, isAnomaly: false }, { ...set, setIndex: 1 },
       ] },
-      { exerciseId, exerciseTitle: set.exerciseTitle, exerciseIndex: 1, hasAnomalies: true, overrideResolution: null, sets: [{ ...set, setId: "set-2", exerciseIndex: 1 }] },
+      { exerciseId, exerciseTitle: set.exerciseTitle, exerciseIndex: 1, hasAnomalies: true, overrideResolution: null, suggestedNextWeightKg: 102.5, trend: "GAINING", sets: [{ ...set, setId: "set-2", exerciseIndex: 1 }] },
       { exerciseId: squatId, exerciseTitle: "Sled push", exerciseIndex: 2, hasAnomalies: false, overrideResolution: null, sets: [
         { ...set, setId: "timed", exerciseId: squatId, exerciseTitle: "Sled push", exerciseIndex: 2, weightKg: null, reps: null, isAnomaly: false, durationSec: 60, distanceMeters: 40, calculatedE1rm: null },
       ] },
@@ -170,6 +170,25 @@ export async function mockJournal(context: BrowserContext) {
         fallbackReason: null,
         analysisMarkdown: "## Session review\n\nYour **bench press** is progressing.",
         generatedAt: date,
+      };
+      return json(state.report);
+    }
+    if (path === `/coach/workouts/${workoutId}/chat`) {
+      if (method === "DELETE") {
+        state.report = { ...state.report, conversation: [] };
+        return empty();
+      }
+      if (state.admin.provider === "PROMPT_PACK_ONLY") return problem(409, "AI coaching is currently off.");
+      const text = String(body.message ?? "").trim();
+      const history = state.report.conversation ?? [];
+      state.report = {
+        ...state.report,
+        conversation: [
+          ...history,
+          { role: "user", content: text, createdAt: date },
+          { role: "assistant", content: "Hold 100 kg until you hit 8 clean reps.", createdAt: date },
+        ],
+        generatedAt: new Date(Date.parse(date) + 1000).toISOString(),
       };
       return json(state.report);
     }

@@ -159,12 +159,22 @@ public class WorkoutIngestionService {
         workout.recalculateCleanVolumeKg();
         workoutRepository.saveAndFlush(workout);
 
-        progressionAnalyzer.recomputeAndPublish(
-            workout,
-            templatesById,
-            currentNonAnomalousBestByExercise,
-            anomalies
-        );
+        if (event.shouldAutoGenerateReview()) {
+            progressionAnalyzer.recomputeAndPublish(
+                workout,
+                templatesById,
+                currentNonAnomalousBestByExercise,
+                anomalies
+            );
+        } else {
+            progressionAnalyzer.recomputeAndPublish(
+                workout,
+                templatesById,
+                currentNonAnomalousBestByExercise,
+                anomalies,
+                false
+            );
+        }
 
         // 5) Evict dashboard cache ONLY after PostgreSQL commits
         UUID userId = event.userId();

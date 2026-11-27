@@ -26,8 +26,37 @@ public record WorkoutAnalyzedEvent(
     List<AnomalyFlag> anomalies,
     List<PerformedExercise> performedExercises,
     List<RecentSession> recentSessions,
-    @Nullable BodySnapshot latestBodyMeasurement
+    @Nullable BodySnapshot latestBodyMeasurement,
+    @Nullable Boolean autoGenerateReview
 ) {
+    public WorkoutAnalyzedEvent(
+        UUID userId,
+        UUID workoutId,
+        String hevyWorkoutId,
+        @Nullable String workoutTitle,
+        @Nullable String workoutDescription,
+        @Nullable Instant workoutStartedAt,
+        @Nullable Instant workoutEndedAt,
+        double totalVolumeKg,
+        AcwrZone acwrZone,
+        double acwrRatio,
+        double acwrAcuteLoadKg,
+        double acwrChronicWeeklyLoadKg,
+        List<ExerciseInsight> exercises,
+        List<AnomalyFlag> anomalies,
+        List<PerformedExercise> performedExercises,
+        List<RecentSession> recentSessions,
+        @Nullable BodySnapshot latestBodyMeasurement
+    ) {
+        this(
+            userId, workoutId, hevyWorkoutId,
+            workoutTitle, workoutDescription, workoutStartedAt, workoutEndedAt,
+            totalVolumeKg, acwrZone, acwrRatio, acwrAcuteLoadKg, acwrChronicWeeklyLoadKg,
+            exercises, anomalies, performedExercises, recentSessions, latestBodyMeasurement,
+            Boolean.TRUE
+        );
+    }
+
     public WorkoutAnalyzedEvent(
         UUID userId,
         UUID workoutId,
@@ -43,8 +72,13 @@ public record WorkoutAnalyzedEvent(
             userId, workoutId, hevyWorkoutId,
             null, null, workoutStartedAt, null,
             totalVolumeKg, acwrZone, acwrRatio, 0.0, 0.0,
-            exercises, anomalies, List.of(), List.of(), null
+            exercises, anomalies, List.of(), List.of(), null,
+            Boolean.TRUE
         );
+    }
+
+    public boolean shouldAutoGenerateReview() {
+        return !Boolean.FALSE.equals(autoGenerateReview);
     }
 
     public record ExerciseInsight(
