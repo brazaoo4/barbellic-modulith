@@ -72,6 +72,15 @@ public class CoachController {
         return ResponseEntity.ok(CoachingReportResponse.fromDocument(report));
     }
 
+    @PostMapping("/workouts/{workoutId}/review")
+    public ResponseEntity<CoachingReportResponse> generateReview(
+        @CurrentUser AuthenticatedUser user,
+        @PathVariable UUID workoutId
+    ) {
+        AiCoachingReportDocument report = pipelineService.generateReview(user.userId(), workoutId);
+        return ResponseEntity.ok(CoachingReportResponse.fromDocument(report));
+    }
+
     @PostMapping("/context")
     public ResponseEntity<AthleteContextNoteResponse> createContextNote(
         @CurrentUser AuthenticatedUser user,

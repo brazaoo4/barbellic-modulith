@@ -42,6 +42,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -248,5 +249,78 @@ class CoachPipelineServiceTest {
         assertThatThrownBy(() -> pipelineService.getPromptPack(userB, workoutId))
             .isInstanceOf(ResponseStatusException.class)
             .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND));
+
+        assertThatThrownBy(() -> pipelineService.generateReview(userB, workoutId))
+            .isInstanceOf(ResponseStatusException.class)
+            .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND));
+    }
+
+    @Test
+    @DisplayName("generateReview: runs LLM on already-synced workout and updates report while preserving id and workoutStartedAt")
+    void generateReview_configuredProvider_persistsAnalysisAndClearsFallback() {
+        Instant historicalWorkoutTime = Instant.parse("2026-11-08T10:00:00Z");
+        var existing = AiCoachingReportDocument.createOrReplace(
+            "rep_existing", userA, workoutId, "hevy_w_1", historicalWorkoutTime,
+            AiProviderType.PROMPT_PACK_ONLY, true, "Previous outage", null, "old pack", 100,
+            AiCoachingReportDocument.WorkoutMetricsSnapshot.fromEvent(sampleEvent()),
+            fixedNow.minusSeconds(600)
+        );
+        when(reportRepository.findByUserIdAndWorkoutId(userA, workoutId)).thenReturn(Optional.of(existing));
+        when(settingsService.resolveActiveConfig()).thenReturn(Optional.of(
+            new ActiveLlmConfig(AiProviderType.GEMINI, "https://generativelanguage.googleapis.com/v1beta/openai/", "gemini-3.5-flash-lite", "key")
+        ));
+        when(reportRepository.findReportsForVolumeWindow(eq(userA), any(), eq(historicalWorkoutTime)))
+            .thenReturn(List.of(existing));
+        when(contextService.getRecentContext(eq(userA), anyInt())).thenReturn(List.of());
+        when(llmProviderPort.generateCoachingAnalysis(any(), any(), any())).thenReturn("## Verdict\nStrong session.");
+        when(reportRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        AiCoachingReportDocument updated = pipelineService.generateReview(userA, workoutId);
+
+        assertThat(updated.id()).isEqualTo("rep_existing");
+        assertThat(updated.workoutStartedAt()).isEqualTo(historicalWorkoutTime);
+        assertThat(updated.modelProvider()).isEqualTo(AiProviderType.GEMINI);
+        assertThat(updated.fallbackUsed()).isFalse();
+        assertThat(updated.fallbackReason()).isNull();
+        assertThat(updated.analysisMarkdown()).isEqualTo("## Verdict\nStrong session.");
+    }
+
+    @Test
+    @DisplayName("generateReview: returns 409 Conflict when AI is off, 502 on LLM failure, and 503 on open circuit breaker")
+    void generateReview_offOrUnavailable_throwsExpectedStatusWithoutMutatingReport() {
+        var existing = AiCoachingReportDocument.createOrReplace(
+            "rep_existing", userA, workoutId, "hevy_w_1", workoutStartedAt,
+            AiProviderType.PROMPT_PACK_ONLY, false, null, null, "pack", 100,
+            AiCoachingReportDocument.WorkoutMetricsSnapshot.fromEvent(sampleEvent()),
+            fixedNow.minusSeconds(600)
+        );
+        when(reportRepository.findByUserIdAndWorkoutId(userA, workoutId)).thenReturn(Optional.of(existing));
+
+        when(settingsService.resolveActiveConfig()).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> pipelineService.generateReview(userA, workoutId))
+            .isInstanceOf(ResponseStatusException.class)
+            .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
+
+        when(settingsService.resolveActiveConfig()).thenReturn(Optional.of(
+            new ActiveLlmConfig(AiProviderType.OPENAI, "https://api.openai.com/v1", "gpt-4o-mini", "sk")
+        ));
+        when(reportRepository.findReportsForVolumeWindow(eq(userA), any(), eq(workoutStartedAt)))
+            .thenReturn(List.of(existing));
+        when(contextService.getRecentContext(eq(userA), anyInt())).thenReturn(List.of());
+
+        when(llmProviderPort.generateCoachingAnalysis(any(), any(), any()))
+            .thenThrow(
+                new LlmInvocationException("Bad API key", false),
+                CallNotPermittedException.createCallNotPermittedException(CircuitBreaker.ofDefaults("llmApi"))
+            );
+        assertThatThrownBy(() -> pipelineService.generateReview(userA, workoutId))
+            .isInstanceOf(ResponseStatusException.class)
+            .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode()).isEqualTo(HttpStatus.BAD_GATEWAY));
+
+        assertThatThrownBy(() -> pipelineService.generateReview(userA, workoutId))
+            .isInstanceOf(ResponseStatusException.class)
+            .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
+
+        verify(reportRepository, never()).save(any());
     }
 }

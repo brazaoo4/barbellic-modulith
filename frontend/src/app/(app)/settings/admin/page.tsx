@@ -34,7 +34,7 @@ function SettingsForm({ saved, reload }: { saved: AdminCoachSettingsResponse; re
   }
   const sameProvider = provider === saved.provider;
   return <GlassCard className="stack"><div className="spread"><h2>AI provider</h2><span className="chip">{saved.source === "ENV_DEFAULT" ? "Server .env default" : "Admin override"}</span></div>
-    <p className="muted">These settings apply to future reviews for everyone on this server.</p>
+    <p className="muted">Applies to new workouts and on-demand AI reviews across this server.</p>
     <form className="stack" onSubmit={submit}><div className="field"><label htmlFor="provider">Provider</label>
       <select id="provider" value={provider} onChange={(e) => setProvider(e.target.value as AiProviderType)}>
         {Object.entries(names).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></div>

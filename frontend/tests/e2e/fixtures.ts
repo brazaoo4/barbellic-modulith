@@ -161,6 +161,18 @@ export async function mockJournal(context: BrowserContext) {
     if (path === "/connections/discord") { const row = { channel: "DISCORD", enabled: true, connected: true, linkedAt: date } as const; state.channels.push(row); return json(row); }
     if (path.startsWith("/connections/notifications/")) { state.channels = state.channels.filter((c) => !path.endsWith(c.channel.toLowerCase())); return empty(); }
     if (path === "/coach/status") return json({ provider: state.admin.provider, aiEnabled: state.admin.provider !== "PROMPT_PACK_ONLY", modelName: state.admin.modelName });
+    if (path === `/coach/workouts/${workoutId}/review` && method === "POST") {
+      if (state.admin.provider === "PROMPT_PACK_ONLY") return problem(409, "AI coaching is currently off.");
+      state.report = {
+        ...state.report,
+        modelProvider: state.admin.provider,
+        fallbackUsed: false,
+        fallbackReason: null,
+        analysisMarkdown: "## Session review\n\nYour **bench press** is progressing.",
+        generatedAt: date,
+      };
+      return json(state.report);
+    }
     if (path.endsWith("/report") || path.endsWith("/prompt-pack")) {
       if (state.pendingReport) return problem(404, "Coaching report not found");
       return json(path.endsWith("/report") ? state.report : { workoutId, markdown: state.report.portablePromptPackMarkdown, estimatedTokens: state.report.estimatedPromptTokens, generatedAt: date });

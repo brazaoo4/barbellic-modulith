@@ -214,4 +214,31 @@ class CoachControllerIntegrationTest {
                 .content(objectMapper.writeValueAsString(req)))
             .andExpect(status().isCreated());
     }
+
+    @Test
+    @DisplayName("POST /workouts/{id}/review returns 409 when AI is off and 404 cross-tenant")
+    void generateReview_enforcesAiEnabledAndTenantIsolation() throws Exception {
+        Cookie cookieA = registerStandardUser("review_a@barbellic.io");
+        Cookie cookieB = registerStandardUser("review_b@barbellic.io");
+        UUID userAId = userRepository.findByEmail("review_a@barbellic.io").orElseThrow().getId();
+        UUID workoutId = UUID.randomUUID();
+
+        reportRepository.save(AiCoachingReportDocument.createOrReplace(
+            null, userAId, workoutId, "hevy_rev_1", Instant.now().minusSeconds(3600),
+            AiProviderType.PROMPT_PACK_ONLY, false, null, null,
+            "## System Instructions\n...", 42,
+            new AiCoachingReportDocument.WorkoutMetricsSnapshot(5000.0, AcwrZone.SWEET_SPOT, 1.0, List.of(), List.of()),
+            Instant.now()
+        ));
+
+        mockMvc.perform(post("/api/v1/coach/workouts/{workoutId}/review", workoutId)
+                .cookie(cookieA)
+                .with(spaCsrf()))
+            .andExpect(status().isConflict());
+
+        mockMvc.perform(post("/api/v1/coach/workouts/{workoutId}/review", workoutId)
+                .cookie(cookieB)
+                .with(spaCsrf()))
+            .andExpect(status().isNotFound());
+    }
 }

@@ -224,6 +224,71 @@ public class CoachPipelineService {
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Coaching report not found"));
     }
 
+    public AiCoachingReportDocument generateReview(UUID userId, UUID workoutId) {
+        AiCoachingReportDocument report = reportRepository.findByUserIdAndWorkoutId(userId, workoutId)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Coaching report not found"));
+
+        ActiveLlmConfig config;
+        try {
+            config = settingsService.resolveActiveConfig()
+                .orElseThrow(() -> new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "AI coaching is currently off. Configure an AI provider and API key in Admin AI settings."
+                ));
+        } catch (SecretEncryptionException ex) {
+            log.warn("Unable to decrypt app-level AI API key ({})", ex.getMessage());
+            throw new ResponseStatusException(
+                HttpStatus.INTERNAL_SERVER_ERROR,
+                "Stored AI API key could not be decrypted",
+                ex
+            );
+        }
+
+        Instant now = Instant.now(clock).truncatedTo(ChronoUnit.MILLIS);
+        Instant anchor = report.effectiveWorkoutStartedAt();
+        Instant trendCutoff = anchor.minus(VOLUME_TREND_WINDOW_DAYS, ChronoUnit.DAYS);
+        List<AiCoachingReportDocument> reportsLast28Days =
+            reportRepository.findReportsForVolumeWindow(userId, trendCutoff, anchor);
+        List<AthleteContextDocument> recentNotes =
+            contextService.getRecentContext(userId, AthleteContextService.DEFAULT_CONTEXT_WINDOW_DAYS);
+
+        var volumeTrend = VolumeTrendSummary.fromRecentReports(
+            reportsLast28Days, workoutId, report.metricsSnapshot().totalVolumeKg(), anchor
+        );
+        var pack = promptPackGenerator.generate(report.metricsSnapshot(), volumeTrend, recentNotes, now);
+
+        String analysisMarkdown;
+        try {
+            analysisMarkdown = llmProviderPort.generateCoachingAnalysis(
+                config, pack.systemPrompt(), pack.userPrompt()
+            );
+        } catch (LlmInvocationException ex) {
+            log.warn(
+                "On-demand LLM coaching call failed for user {} workout {} on {} ({})",
+                userId, workoutId, config.provider(), ex.getMessage()
+            );
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, ex.getMessage(), ex);
+        } catch (CallNotPermittedException ex) {
+            log.warn(
+                "LLM circuit breaker open for on-demand review user {} workout {} on {}",
+                userId, workoutId, config.provider()
+            );
+            throw new ResponseStatusException(
+                HttpStatus.SERVICE_UNAVAILABLE,
+                "AI coach is temporarily unavailable. Try again shortly.",
+                ex
+            );
+        }
+
+        return reportRepository.save(report.withCoachingAnalysis(
+            config.provider(),
+            analysisMarkdown,
+            pack.portableMarkdown(),
+            pack.estimatedTokens(),
+            now
+        ));
+    }
+
     private static String buildHeadline(WorkoutAnalyzedEvent event) {
         long prCount = event.exercises().stream().filter(WorkoutAnalyzedEvent.ExerciseInsight::newPersonalRecord).count();
         int anomalyCount = event.anomalies().size();

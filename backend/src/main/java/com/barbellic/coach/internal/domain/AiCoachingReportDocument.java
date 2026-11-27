@@ -281,4 +281,28 @@ public record AiCoachingReportDocument(
             refreshedAt.truncatedTo(ChronoUnit.MILLIS)
         );
     }
+
+    public AiCoachingReportDocument withCoachingAnalysis(
+        AiProviderType freshProvider,
+        String freshAnalysisMarkdown,
+        String freshPromptPackMarkdown,
+        int freshEstimatedTokens,
+        Instant refreshedAt
+    ) {
+        return new AiCoachingReportDocument(
+            id,
+            userId,
+            workoutId,
+            hevyWorkoutId,
+            workoutStartedAt,
+            freshProvider,
+            false,
+            null,
+            freshAnalysisMarkdown,
+            freshPromptPackMarkdown,
+            freshEstimatedTokens,
+            metricsSnapshot,
+            refreshedAt.truncatedTo(ChronoUnit.MILLIS)
+        );
+    }
 }

@@ -17,7 +17,9 @@ export default function CoachPage() {
   const status = useResource(getCoachStatus), notes = useResource(listContextNotes), latest = useResource(latestWorkout);
   const workout = latest.data?.items[0];
   return <div className="stack"><header className="spread"><div className="page-head"><span className="eyebrow">Training journal</span><h1>Coach</h1></div>
-    {status.data && <span className="chip text-teal"><i className="dot" />{status.data.aiEnabled ? PROVIDER_META[status.data.provider] : "Ready to copy"}</span>}</header>
+    {status.data && <span className="chip text-teal"><i className="dot" />{status.data.aiEnabled
+      ? `${PROVIDER_META[status.data.provider]}${status.data.modelName ? ` · ${status.data.modelName}` : ""}`
+      : "Ready to copy"}</span>}</header>
     {status.error && <ErrorCard error={status.error} retry={status.reload} />}
     <div className="detail-grid"><div className="stack">
       {latest.error ? <ErrorCard error={latest.error} retry={latest.reload} /> : !latest.data ? <LoadingCard /> :
