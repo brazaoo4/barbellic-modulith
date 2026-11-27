@@ -188,13 +188,77 @@ header:has(.info-tip button[aria-expanded="true"]),
 .markdown ul, .markdown ol { padding-inline-start: 1.25rem; list-style: revert; }
 .markdown pre, .markdown table { display: block; overflow-x: auto; max-width: 100%; }
 .markdown th, .markdown td { padding: .35rem; border: 1px solid var(--color-hairline); }
-.coach-chat { padding-top: .9rem; border-top: 1px solid var(--color-hairline); }
+.coach-rail { min-width: 0; }
+.coach-card { display: flex; flex-direction: column; gap: .75rem; min-width: 0; }
+.coach-card.has-thread { max-height: min(38rem, 76svh); }
+.coach-toolbar { display: flex; align-items: center; gap: .35rem; flex-wrap: wrap; }
+.coach-tool-btn {
+  width: 34px; height: 34px; display: grid; place-items: center; flex-shrink: 0;
+  border-radius: 999px; color: var(--color-muted);
+  background: rgb(255 255 255 / 74%); border: 1px solid var(--color-hairline);
+  transition: background-color .16s, color .16s;
+}
+.coach-tool-btn:hover { background: var(--color-surface); color: var(--color-ink); }
+.coach-thread {
+  flex: 1 1 auto; min-height: 0; position: relative;
+  overflow-y: auto; overscroll-behavior: contain; padding-inline-end: .35rem;
+  --scrollbar-thumb: rgb(90 100 120 / 52%);
+  --scrollbar-track: transparent;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  container-type: scroll-state;
+}
+@supports not (scrollbar-color: auto) {
+  .coach-thread { scrollbar-width: auto; }
+  .coach-thread::-webkit-scrollbar { width: 6px; }
+  .coach-thread::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 999px; }
+  .coach-thread::-webkit-scrollbar-track { background: var(--scrollbar-track); }
+}
+.coach-thread::before,
+.coach-thread::after {
+  content: ""; display: block; position: sticky; block-size: .75rem; z-index: 1;
+  pointer-events: none; opacity: 0; transition: opacity .2s;
+}
+.coach-thread::before {
+  inset-block-start: 0; margin-block-end: -.75rem;
+  background: radial-gradient(farthest-side at 50% 0, rgb(11 15 25 / 12%), transparent);
+}
+.coach-thread::after {
+  inset-block-end: 0; margin-block-start: -.75rem;
+  background: radial-gradient(farthest-side at 50% 100%, rgb(11 15 25 / 12%), transparent);
+}
+@container scroll-state(scrollable: block-start) {
+  .coach-thread::before { opacity: 1; }
+}
+@container scroll-state(scrollable: block-end) {
+  .coach-thread::after { opacity: 1; }
+}
+@supports not (container-type: scroll-state) {
+  .coach-thread::before,
+  .coach-thread::after {
+    animation: coach-scroll-shadow linear both;
+    animation-timeline: scroll();
+  }
+  .coach-thread::before { animation-range: 0 2rem; }
+  .coach-thread::after { animation-direction: reverse; animation-range: calc(100% - 2rem) 100%; }
+}
+@keyframes coach-scroll-shadow { to { opacity: 1; } }
+.coach-thread .markdown { font-size: var(--text-sm); line-height: 1.5; }
+.coach-thread .markdown h1, .coach-thread .markdown h2, .coach-thread .markdown h3 { font-size: .9375rem; margin-top: .75rem; }
+.coach-thread .markdown > :first-child { margin-top: 0; }
+.coach-thread .markdown > * + * { margin-top: .45rem; }
+.coach-thread .markdown li + li { margin-top: .22rem; }
+.coach-thread .markdown hr { border: 0; border-top: 1px solid var(--color-hairline); margin: .65rem 0; }
+.coach-msg-label { font-size: .75rem; font-weight: 650; letter-spacing: .02em; text-transform: uppercase; color: var(--color-teal); }
 .chat-starter { border: 1px solid var(--color-hairline); font-weight: 500; text-align: left; }
 .chat-starter:hover { background: var(--color-surface); }
-.chat-thread { max-height: 22rem; overflow-y: auto; padding-right: .15rem; overscroll-behavior: contain; }
 .chat-msg { padding: .7rem .9rem; border-radius: 1rem; font-size: var(--text-sm); line-height: 1.45; }
 .chat-msg.user { justify-self: end; max-width: 88%; background: var(--color-ink); color: white; }
 .chat-msg.assistant { justify-self: start; width: 100%; background: rgb(255 255 255 / 78%); border: 1px solid var(--color-hairline); }
+.chat-msg.review-msg { background: rgb(255 255 255 / 88%); border-color: rgb(15 118 110 / 16%); }
+.coach-footer { flex-shrink: 0; padding-top: .65rem; border-top: 1px solid var(--color-hairline); }
+.coach-pack-bar { padding-top: .15rem; }
+.coach-pack-bar .pager-btn { min-height: 34px; padding: .28rem .75rem; font-size: .8125rem; white-space: nowrap; }
 .chat-compose { display: flex; align-items: center; gap: .5rem; }
 .chat-compose .input { flex: 1; min-height: 44px; padding: .5rem .85rem; border-radius: 999px; font-size: var(--text-sm); }
 .icon-button.primary { background: var(--color-ink); color: white; border-color: var(--color-ink); }
@@ -240,6 +304,8 @@ header:has(.info-tip button[aria-expanded="true"]),
 .dt-pill.primary:hover { background: #253045; }
 @media (min-width: 1024px) {
   .detail-grid { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+  .coach-rail { position: sticky; top: 1rem; }
+  .coach-card.has-thread { max-height: clamp(28rem, calc(100dvh - 16rem), 44rem); }
   .settings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .settings-full { grid-column: 1 / -1; }
   .dashboard-grid { grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 1rem; }
@@ -248,6 +314,9 @@ header:has(.info-tip button[aria-expanded="true"]),
   .toast-area { bottom: 1.5rem; }
 }
 dialog { margin: auto; padding: 1.5rem; width: min(30rem, calc(100% - 2rem)); max-height: 85svh; overflow-y: auto; background-color: #f8fafc; }
+dialog.coach-modal { width: min(48rem, calc(100% - 2rem)); max-height: 86svh; }
+dialog.coach-modal[open] { display: flex; flex-direction: column; height: min(86svh, 52rem); overflow: hidden; }
+dialog.coach-modal .coach-modal-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: .75rem; }
 dialog:modal, dialog::backdrop { overscroll-behavior: contain; }
 dialog::backdrop { background: rgb(11 15 25 / 28%); }
 body:has(dialog[open]) { overflow: hidden; }

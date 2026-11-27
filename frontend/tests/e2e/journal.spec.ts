@@ -212,6 +212,17 @@ test("exercise progress separates flagged sessions and coach keeps its note feed
   await page.getByLabel("Ask your coach").fill("Should I add weight next session?");
   await page.getByRole("button", { name: "Send message" }).click();
   await expect(page.getByText("Hold 100 kg until you hit 8 clean reps.")).toBeVisible();
+  await expect(page.locator(".coach-thread").getByRole("heading", { name: "Session review" })).toBeVisible();
+  await expect(page.locator(".coach-thread").getByText("Hold 100 kg until you hit 8 clean reps.")).toBeVisible();
+  const coachBox = await page.locator(".coach-card").boundingBox();
+  expect(coachBox).not.toBeNull();
+  expect(coachBox!.height).toBeLessThanOrEqual(760);
+  await capture(page, info, "workout-coach");
+  await page.getByRole("button", { name: "Expand AI Coach" }).click();
+  await expect(page.getByRole("dialog").getByText("Hold 100 kg until you hit 8 clean reps.")).toBeVisible();
+  await page.screenshot({ path: info.outputPath("workout-coach-expanded.png"), animations: "disabled" });
+  await page.getByRole("button", { name: "Close dialog" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.getByRole("link", { name: "Barbell Bench Press" }).first().click();
   await expect(page).toHaveURL(new RegExp(`/exercises/${exerciseId}$`));
   await page.getByRole("button", { name: "Go back" }).click();

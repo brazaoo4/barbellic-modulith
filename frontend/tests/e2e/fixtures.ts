@@ -172,7 +172,8 @@ export async function mockJournal(context: BrowserContext) {
         modelProvider: state.admin.provider,
         fallbackUsed: false,
         fallbackReason: null,
-        analysisMarkdown: "## Session review\n\nYour **bench press** is progressing.",
+        analysisMarkdown:
+          "## Session review\n\nStrong push session overall with steady rep speed on your working sets.\n\n- **Barbell Bench Press**: Top work at 100 kg × 5 stayed controlled.\n- **Workload**: Acute load sits cleanly in your sweet spot.\n- **Next target**: Hold 100 kg until you hit 6–8 clean reps before bumping to 102.5 kg.",
         generatedAt: date,
       };
       return json(state.report);
