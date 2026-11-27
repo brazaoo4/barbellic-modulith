@@ -22,8 +22,14 @@ function fixtures() {
   const dashboard: DashboardResponse = {
     totalVolumeLast30DaysKg: 33400, workoutsCompletedLast30Days: 12, acwr: { acuteLoad: 8050, chronicWeeklyLoad: 7000, ratio: 1.15, zone: "SWEET_SPOT" },
     trackedExercises: [
-      { exerciseId, exerciseTitle: "Barbell Bench Press", trend: "GAINING", bestE1rmKg: 113, suggestedNextWeightKg: 102.5, updatedAt: date },
-      { exerciseId: squatId, exerciseTitle: "Back Squat", trend: "PLATEAU", bestE1rmKg: 152, suggestedNextWeightKg: 132.5, updatedAt: date },
+      { exerciseId, exerciseTitle: "Barbell Bench Press", trend: "GAINING", bestE1rmKg: 113, suggestedNextWeightKg: 102.5, lastTopWeightKg: 100, lastTopReps: 5, updatedAt: date },
+      { exerciseId: squatId, exerciseTitle: "Back Squat", trend: "PLATEAU", bestE1rmKg: 152, suggestedNextWeightKg: 132.5, lastTopWeightKg: 130, lastTopReps: 5, updatedAt: date },
+      { exerciseId: "80000000-0000-4000-8000-000000000003", exerciseTitle: "Romanian Deadlift", trend: "GAINING", bestE1rmKg: 145, suggestedNextWeightKg: 122.5, lastTopWeightKg: 120, lastTopReps: 6, updatedAt: date },
+      { exerciseId: "80000000-0000-4000-8000-000000000004", exerciseTitle: "Overhead Press", trend: "PLATEAU", bestE1rmKg: 72.5, suggestedNextWeightKg: 60, lastTopWeightKg: 60, lastTopReps: 6, updatedAt: date },
+      { exerciseId: "80000000-0000-4000-8000-000000000005", exerciseTitle: "Barbell Row", trend: "GAINING", bestE1rmKg: 108, suggestedNextWeightKg: 92.5, lastTopWeightKg: 90, lastTopReps: 8, updatedAt: date },
+      { exerciseId: "80000000-0000-4000-8000-000000000006", exerciseTitle: "Lat Pulldown", trend: "GAINING", bestE1rmKg: 95, suggestedNextWeightKg: 77.5, lastTopWeightKg: 75, lastTopReps: 10, updatedAt: date },
+      { exerciseId: "80000000-0000-4000-8000-000000000007", exerciseTitle: "Leg Press", trend: "GAINING", bestE1rmKg: 240, suggestedNextWeightKg: 205, lastTopWeightKg: 200, lastTopReps: 8, updatedAt: date },
+      { exerciseId: "80000000-0000-4000-8000-000000000008", exerciseTitle: "Incline Dumbbell Curl", trend: "INSUFFICIENT", bestE1rmKg: 24, suggestedNextWeightKg: 18, lastTopWeightKg: 18, lastTopReps: 10, updatedAt: date },
     ],
     recentWorkouts: history.slice(0, 3).map((w) => ({ workoutId: w.workoutId, title: w.title, startedAt: w.startedAt, totalSets: w.totalSets, volumeKg: w.totalVolumeKg, hasAnomalies: w.hasAnomalies })),
   };
@@ -43,10 +49,11 @@ function fixtures() {
       ] },
     ],
   };
+  const topWeights = [80, 82.5, 87.5, 87.5, 90, 135, 95, 100];
   const sessions = [90, 95, 101, 100, 103, 152, 109, 113].map((weight, i) => ({
     workoutId: i === 5 ? workoutId : history[i + 1].workoutId, workoutTitle: i === 5 ? "Upper Push" : "Bench session",
-    startedAt: new Date(Date.parse(date) - (7 - i) * 6 * 86400000).toISOString(), bestE1rmKg: weight, topWeightKg: 100, topReps: 5,
-    exerciseVolumeKg: 1500, anomalous: i === 5, overrideResolution: null,
+    startedAt: new Date(Date.parse(date) - (7 - i) * 6 * 86400000).toISOString(), bestE1rmKg: weight, topWeightKg: topWeights[i], topReps: 5,
+    exerciseVolumeKg: 1200 + i * 100, anomalous: i === 5, overrideResolution: null,
   }));
   const exercise: ExerciseDetailResponse = { exerciseId, exerciseTitle: set.exerciseTitle, bestE1rmKg: 113, trend: "GAINING", suggestedNextWeightKg: 102.5, updatedAt: date, sessions, flaggedSessions: sessions.filter((s) => s.anomalous) };
   const report: CoachingReportResponse = { reportId: "report-1", workoutId, modelProvider: "PROMPT_PACK_ONLY", analysisMarkdown: null, fallbackUsed: false,
@@ -102,7 +109,18 @@ export async function mockJournal(context: BrowserContext) {
       return empty();
     }
     if (path === "/progression/dashboard") return json(state.dashboard);
-    if (path === "/progression/volume/weekly") return json(state.weeks);
+    if (path === "/progression/volume/weekly") {
+      const count = Math.max(1, Math.min(52, Number(url.searchParams.get("weeks") ?? 12)));
+      if (count <= state.weeks.length) return json(state.weeks.slice(-count));
+      const extra = count - state.weeks.length;
+      const firstMs = Date.parse(state.weeks[0].weekStart);
+      const older: WeeklyVolumePoint[] = Array.from({ length: extra }, (_, i) => ({
+        weekStart: new Date(firstMs - (extra - i) * 7 * 86400000).toISOString().slice(0, 10),
+        totalVolumeKg: 1200 + (i % 4) * 180,
+        workoutCount: 2,
+      }));
+      return json([...older, ...state.weeks]);
+    }
     if (path === "/progression/workouts") {
       const filter = url.searchParams.get("hasAnomalies");
       const list = state.history.filter((w) => filter === null || w.hasAnomalies === (filter === "true"));

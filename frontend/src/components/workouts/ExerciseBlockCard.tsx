@@ -40,7 +40,7 @@ export function ExerciseBlockCard({ exercise, unit, optimistic, busy, onChange, 
     {(automatic || expanded) && <div className="flag-strip spread"><span className="small font-semibold text-amber">{exercise.hasAnomalies ? "Unusual jump (±25%)" : "Review this lift"}</span>
       <AnomalyToggle excluded={excluded} disabled={busy} onChange={onChange} /></div>}
     <table className="set-table"><caption className="sr-only">{exercise.exerciseTitle} sets</caption>
-      <thead><tr><th scope="col">Set</th><th scope="col">Performance</th><th scope="col">Est. max</th></tr></thead>
+      <thead><tr><th scope="col">Set</th><th scope="col">Weight &amp; Reps</th><th scope="col">Est. 1RM</th></tr></thead>
       <tbody>{exercise.sets.map((set, i) => {
         const flagged = set.setType !== "WARMUP" && (optimistic ?? set.isAnomaly);
         return <tr key={set.setId} className={flagged ? "excluded-set" : undefined}>

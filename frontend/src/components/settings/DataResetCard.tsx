@@ -41,21 +41,25 @@ export function DataResetCard() {
   }
 
   return (
-    <GlassCard className="stack">
-      <div className="spread">
-        <h2 className="row"><RotateCcw size={20} />Data &amp; re-import</h2>
-        <span className="eyebrow">Fresh start</span>
+    <GlassCard className="settings-full">
+      <div className="spread gap-4">
+        <div className="stack gap-2" style={{ maxWidth: "56ch" }}>
+          <div className="row-wrap">
+            <h2 className="row"><RotateCcw size={20} />Data &amp; re-import</h2>
+            <span className="chip text-muted">Fresh start</span>
+          </div>
+          <p className="muted">
+            Clear your synced workouts, strength trends, and coaching reports so you can re-import your full history cleanly from Hevy.
+          </p>
+        </div>
+        <button
+          type="button"
+          className="button text-crimson shrink-0"
+          onClick={() => { setError(""); setIncludePersonalLogs(false); setOpen(true); }}
+        >
+          <Trash2 size={16} />Delete training data
+        </button>
       </div>
-      <p className="muted">
-        Clear your synced workouts, strength trends, and coaching reports so you can re-import your full history cleanly from Hevy.
-      </p>
-      <button
-        type="button"
-        className="button justify-self-start text-crimson"
-        onClick={() => { setError(""); setIncludePersonalLogs(false); setOpen(true); }}
-      >
-        <Trash2 size={16} />Delete training data
-      </button>
 
       <ModalDialog open={open} title="Delete training data?" onClose={() => setOpen(false)}>
         <div className="stack">

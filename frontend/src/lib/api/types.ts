@@ -22,7 +22,7 @@ export interface NotificationConnectionStatus { channel: NotificationChannel; co
 export interface AcwrResult { acuteLoad: number; chronicWeeklyLoad: number; ratio: number; zone: AcwrZone }
 export interface ExerciseProgressionSummary {
   exerciseId: string; exerciseTitle: string; bestE1rmKg: number | null; trend: TrendStatus;
-  suggestedNextWeightKg: number | null; updatedAt: string;
+  suggestedNextWeightKg: number | null; lastTopWeightKg?: number | null; lastTopReps?: number | null; updatedAt: string;
 }
 export interface RecentWorkoutSummary {
   workoutId: string; title: string; startedAt: string; volumeKg: number; totalSets: number; hasAnomalies: boolean;

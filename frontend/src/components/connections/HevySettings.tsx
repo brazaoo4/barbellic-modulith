@@ -24,13 +24,17 @@ export function HevySettings() {
   if (status.error) return <ErrorCard error={status.error} retry={status.reload} />;
   if (!status.data) return <LoadingCard label="Loading Hevy connection" />;
   const { status: state, authType, lastSyncedAt, errorMessage } = status.data;
-  return <GlassCard className="stack"><div className="spread"><h2 className="row"><Link2 size={20} />Hevy</h2>
+  return <GlassCard className="settings-card"><div className="spread"><h2 className="row"><Link2 size={20} />Hevy</h2>
     <span className={`chip ${state === "CONNECTED" ? "text-emerald" : state === "NEEDS_REAUTH" ? "text-amber" : "text-muted"}`}>{labels[state]}</span></div>
     {authType && <p className="small muted">{methods[authType]}{lastSyncedAt && <time dateTime={lastSyncedAt} title={fullDate(lastSyncedAt)}> · Last synced {timeAgo(lastSyncedAt)}</time>}</p>}
     {state === "NEEDS_REAUTH" && <p className="notice">{errorMessage || "Reconnect your Hevy account to resume syncing."}</p>}
     {state !== "CONNECTED" && <HevyConnectForm onConnected={() => { status.reload(); toast("Hevy connection updated."); }} />}
-    <div className="row-wrap">{state === "CONNECTED" && <SyncButton onSync={status.reload} />}
-      {state !== "DISCONNECTED" && <button className="button" onClick={() => { setError(""); setConfirm(true); }}>Disconnect Hevy</button>}</div>
+    {state !== "DISCONNECTED" && (
+      <div className="settings-card-footer row-wrap">
+        {state === "CONNECTED" && <SyncButton onSync={status.reload} />}
+        <button className="button" onClick={() => { setError(""); setConfirm(true); }}>Disconnect Hevy</button>
+      </div>
+    )}
     <ModalDialog open={confirm} title="Disconnect Hevy?" onClose={() => setConfirm(false)}><div className="stack">
       <p>Syncing will stop. Your workouts and lifting history stay in Barbellic.</p>{error && <p className="notice" role="alert">{error}</p>}
       <div className="row-wrap"><button className="button" onClick={() => setConfirm(false)}>Cancel</button>

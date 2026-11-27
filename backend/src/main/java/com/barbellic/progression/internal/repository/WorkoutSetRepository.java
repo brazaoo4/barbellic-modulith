@@ -25,6 +25,12 @@ public interface WorkoutSetRepository extends JpaRepository<WorkoutSet, UUID> {
         BigDecimal getRpe();
     }
 
+    interface LatestExerciseTopSetProjection {
+        UUID getExerciseId();
+        @Nullable BigDecimal getTopWeightKg();
+        @Nullable Integer getTopReps();
+    }
+
     interface ExerciseSessionHistoryProjection {
         UUID getWorkoutId();
         String getHevyWorkoutId();
@@ -110,6 +116,27 @@ public interface WorkoutSetRepository extends JpaRepository<WorkoutSet, UUID> {
     Optional<TopSetProjection> findLatestNonAnomalousTopSet(
         @Param("userId") UUID userId,
         @Param("exerciseId") UUID exerciseId
+    );
+
+    @Query(value = """
+    SELECT DISTINCT ON (ws.exercise_id)
+           ws.exercise_id AS exerciseId,
+           ws.weight_kg AS topWeightKg,
+           ws.reps AS topReps
+    FROM workout_sets ws
+    JOIN workouts w ON w.id = ws.workout_id
+    WHERE w.user_id = :userId
+      AND ws.is_anomaly = FALSE
+      AND ws.set_type <> 'WARMUP'
+    ORDER BY ws.exercise_id,
+             w.started_at DESC,
+             ws.calculated_e1rm DESC NULLS LAST,
+             ws.weight_kg DESC NULLS LAST,
+             ws.reps DESC NULLS LAST,
+             ws.set_index ASC
+    """, nativeQuery = true)
+    List<LatestExerciseTopSetProjection> findLatestNonAnomalousTopSetsByUserId(
+        @Param("userId") UUID userId
     );
 
     @Query(value = """

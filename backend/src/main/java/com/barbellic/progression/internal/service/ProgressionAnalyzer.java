@@ -185,7 +185,7 @@ public class ProgressionAnalyzer {
             .map(startedAt -> startedAt.atZone(ZoneOffset.UTC).toLocalDate())
             .orElse(null);
 
-        Instant cutoff = today.minusDays(27).atStartOfDay(ZoneOffset.UTC).toInstant();
+        Instant cutoff = today.minusDays(AcwrResult.CHRONIC_WINDOW_DAYS - 1L).atStartOfDay(ZoneOffset.UTC).toInstant();
         List<DailyLoad> loads = workoutRepository
             .findDailyVolumesSince(userId, cutoff)
             .stream()

@@ -145,6 +145,12 @@ class ProgressionDashboardServiceTest {
         var template = new ExerciseTemplate(userA, "tpl_row", "tpl_row", "Barbell Row");
         ReflectionTestUtils.setField(template, "id", exerciseId);
         when(templateRepository.findAllById(List.of(exerciseId))).thenReturn(List.of(template));
+        when(workoutSetRepository.findLatestNonAnomalousTopSetsByUserId(userA))
+            .thenReturn(List.of(new WorkoutSetRepository.LatestExerciseTopSetProjection() {
+                @Override public UUID getExerciseId() { return exerciseId; }
+                @Override public BigDecimal getTopWeightKg() { return new BigDecimal("95.00"); }
+                @Override public Integer getTopReps() { return 6; }
+            }));
         when(progressionAnalyzer.computeAcwr(userA))
             .thenReturn(new AcwrResult(5000.0, 4000.0, 1.25, AcwrZone.SWEET_SPOT));
 
@@ -155,6 +161,8 @@ class ProgressionDashboardServiceTest {
         assertThat(result.trackedExercises()).singleElement().satisfies(ex -> {
             assertThat(ex.exerciseTitle()).isEqualTo("Barbell Row");
             assertThat(ex.bestE1rmKg()).isEqualTo(112.5);
+            assertThat(ex.lastTopWeightKg()).isEqualTo(95.0);
+            assertThat(ex.lastTopReps()).isEqualTo(6);
         });
         assertThat(result.recentWorkouts()).singleElement().satisfies(w -> {
             assertThat(w.title()).isEqualTo("Pull Day");

@@ -10,3 +10,9 @@ export function formatWeight(kg: number | null, unit: Unit) {
 export function formatVolume(kg: number, unit: Unit, short = true) {
   return short ? `${compact.format(kgToDisplay(kg, unit)).toLowerCase()} ${unit}` : formatWeight(kg, unit);
 }
+export function formatTopSet(weightKg: number | null | undefined, reps: number | null | undefined, unit: Unit) {
+  if (weightKg != null && weightKg > 0 && reps != null && reps > 0) return `${formatWeight(weightKg, unit)} × ${reps}`;
+  if (weightKg != null && weightKg > 0) return formatWeight(weightKg, unit);
+  if (reps != null && reps > 0) return `${reps} reps`;
+  return null;
+}

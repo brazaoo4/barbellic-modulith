@@ -41,15 +41,17 @@ function TelegramCard({ connected, onChange }: { connected: boolean; onChange: (
     setRemaining(result.expiresInSeconds);
     setLink({ url: url.href, expires: Date.now() + result.expiresInSeconds * 1000 });
   }
-  return <GlassCard className="stack"><div className="spread"><h2 className="row"><Send size={20} />Telegram</h2>
-    <span className="eyebrow">{connected ? "Connected" : "Not connected"}</span></div>
+  return <GlassCard className="settings-card"><div className="spread"><h2 className="row"><Send size={20} />Telegram</h2>
+    <span className={`chip ${connected ? "text-emerald" : "text-muted"}`}>{connected ? "Connected" : "Not connected"}</span></div>
     <p className="muted">Receive workout reviews and reply with a recovery note.</p>
-    {connected ? <button className="button justify-self-start" disabled={busy} onClick={() => run(async () => { await disconnectChannel("telegram"); onChange(); })}>Disconnect Telegram</button> :
-      link ? <div className="stack"><a className="button primary justify-self-start" href={link.url} target="_blank" rel="noreferrer">Open in Telegram <ExternalLink size={15} /></a>
-        <p className="small muted">Waiting for you to start the bot · {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, "0")} left</p></div> :
-      <button className="button justify-self-start" disabled={busy} onClick={() => run(start, (cause) => setError(cause instanceof ApiError && cause.status === 503
-        ? "Telegram notifications are disabled on this server." : errorMessage(cause)))}>Connect Telegram</button>}
-    {error && <p className="notice" role="status">{error}</p>}
+    <div className="settings-card-footer stack">
+      {connected ? <button className="button justify-self-start" disabled={busy} onClick={() => run(async () => { await disconnectChannel("telegram"); onChange(); })}>Disconnect Telegram</button> :
+        link ? <div className="stack"><a className="button primary justify-self-start" href={link.url} target="_blank" rel="noreferrer">Open in Telegram <ExternalLink size={15} /></a>
+          <p className="small muted">Waiting for you to start the bot · {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, "0")} left</p></div> :
+        <button className="button justify-self-start" disabled={busy} onClick={() => run(start, (cause) => setError(cause instanceof ApiError && cause.status === 503
+          ? "Telegram notifications are disabled on this server." : errorMessage(cause)))}>Connect Telegram</button>}
+      {error && <p className="notice" role="status">{error}</p>}
+    </div>
   </GlassCard>;
 }
 
@@ -64,13 +66,13 @@ function DiscordCard({ connected, onChange }: { connected: boolean; onChange: ()
     }
     void run(async () => { await connectDiscord(value); form.reset(); onChange(); });
   }
-  return <GlassCard className="stack"><div className="spread"><h2 className="row"><MessageCircle size={20} />Discord</h2>
-    <span className="eyebrow">{connected ? "Connected" : "Not connected"}</span></div>
+  return <GlassCard className="settings-card"><div className="spread"><h2 className="row"><MessageCircle size={20} />Discord</h2>
+    <span className={`chip ${connected ? "text-emerald" : "text-muted"}`}>{connected ? "Connected" : "Not connected"}</span></div>
     {connected ? <><p className="muted">Webhook URL encrypted &amp; write-only.</p>
-      <button className="button justify-self-start" disabled={busy} onClick={() => run(async () => { await disconnectChannel("discord"); onChange(); })}>Remove webhook</button></> :
-      <form className="stack" onSubmit={submit}><p className="muted">Send workout reviews to your Discord channel.</p>
+      <div className="settings-card-footer"><button className="button" disabled={busy} onClick={() => run(async () => { await disconnectChannel("discord"); onChange(); })}>Remove webhook</button></div></> :
+      <form className="settings-card flex-1" onSubmit={submit}><p className="muted">Send workout reviews to your Discord channel.</p>
         <SecretField label="Discord webhook URL" name="webhookUrl" placeholder="https://discord.com/api/webhooks/…" />
-        <button className="button justify-self-start" disabled={busy}>Connect Discord</button></form>}
+        <div className="settings-card-footer"><button className="button" disabled={busy}>Connect Discord</button></div></form>}
     {error && <p role="alert" className="notice">{error}</p>}
   </GlassCard>;
 }

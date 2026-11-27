@@ -16,15 +16,21 @@ export default function SettingsPage() {
   const { unit, setUnit } = useUnits();
   const { run, busy, error } = useAction();
   return <div className="stack"><header className="page-head"><span className="eyebrow">Your preferences</span><h1>Settings</h1></header>
-    <div className="settings-grid"><GlassCard className="stack">
+    <div className="settings-grid"><GlassCard className="settings-card">
       <div className="spread"><h2>Account &amp; units</h2><span className="chip">{user?.role === "ROLE_ADMIN" ? "Admin" : "Athlete"}</span></div>
       <div>{user?.displayName && <h3>{user.displayName}</h3>}<p className="muted break-all">{user?.email}</p></div>
-      <div className="list-row stack gap-2"><h3>Weight units</h3><p className="small muted">Used for weights and lifted volume on this device.</p>
-        <SegmentedControl label="Weight units" value={unit} onChange={setUnit} options={[{ label: "kg", value: "kg" }, { label: "lb", value: "lb" }]} /></div>
-      <Link className="text-link small" href="/body">Body measurements</Link>
-      {user?.role === "ROLE_ADMIN" && <Link className="row text-link" href="/settings/admin">Admin AI settings <ArrowUpRight size={16} /></Link>}
+      <div className="settings-inline-row">
+        <div className="min-w-0"><h3>Weight units</h3><p className="small muted">Used on this device for weights and volume.</p></div>
+        <SegmentedControl compact label="Weight units" value={unit} onChange={setUnit} options={[{ label: "kg", value: "kg" }, { label: "lb", value: "lb" }]} />
+      </div>
       {error && <p role="alert" className="notice">{error}</p>}
-      <button className="button justify-self-start" disabled={busy} onClick={() => run(logout)}><LogOut size={16} />Log out</button>
+      <div className="settings-card-footer spread">
+        <button className="button" disabled={busy} onClick={() => run(logout)}><LogOut size={16} />Log out</button>
+        <div className="row-wrap">
+          <Link className="text-link small" href="/body">Body measurements</Link>
+          {user?.role === "ROLE_ADMIN" && <Link className="row text-link small" href="/settings/admin">Admin AI settings <ArrowUpRight size={15} /></Link>}
+        </div>
+      </div>
     </GlassCard><HevySettings /><NotificationCards /><DataResetCard /></div>
   </div>;
 }

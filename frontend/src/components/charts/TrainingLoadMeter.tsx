@@ -8,7 +8,7 @@ export function TrainingLoadMeter({ acwr }: { acwr: AcwrResult }) {
   const pin = Math.round(17 * Math.min(1, Math.max(0, (acwr.ratio - .4) / 1.4)));
   const meta = ACWR_ZONE_META[acwr.zone];
   return <GlassCard className="load-card">
-    <div className="spread"><h2 className="metric-label">Training Load</h2><InfoTooltip label="How training load works">7-day workload vs. your 4-week weekly average.</InfoTooltip></div>
+    <div className="spread"><h2 className="metric-label">Training Load</h2><InfoTooltip label="How training load works">Last 7 days of volume vs. your rolling 8-week baseline, adjusted for rest weeks.</InfoTooltip></div>
     <span className={`small font-semibold ${meta.color}`}>{meta.label}</span>
     <div className="hero-number">{baseline ? "—" : acwr.ratio.toFixed(2)}</div>
     <div className="meter-ticks" role="img" aria-label={baseline ? "Building your training baseline" : `Training load ${acwr.ratio.toFixed(2)}: ${meta.label}`}>

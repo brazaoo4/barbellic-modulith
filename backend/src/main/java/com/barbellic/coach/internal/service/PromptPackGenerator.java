@@ -171,7 +171,7 @@ public class PromptPackGenerator {
 
         if (snapshot.acwrChronicWeeklyLoadKg() != null && snapshot.acwrChronicWeeklyLoadKg() > 0) {
             sb.append(String.format(Locale.ROOT,
-                "- **Workload (ACWR):** %.2f (%s) — 7d acute %.1f kg vs 28d weekly avg %.1f kg%n",
+                "- **Workload (ACWR):** %.2f (%s) — 7d acute %.1f kg vs 8w weekly baseline %.1f kg%n",
                 snapshot.acwrRatio(), describeAcwr(snapshot.acwrZone()),
                 snapshot.acwrAcuteLoadKg() != null ? snapshot.acwrAcuteLoadKg() : 0.0,
                 snapshot.acwrChronicWeeklyLoadKg()

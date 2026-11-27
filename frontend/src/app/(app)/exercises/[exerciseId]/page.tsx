@@ -11,9 +11,26 @@ import { AnomalyToggle, useAnomalyOverride } from "@/components/workouts/Anomaly
 import { getExercise } from "@/lib/api/progression";
 import { TREND_META } from "@/lib/copy/labels";
 import { fullDate } from "@/lib/format";
-import { formatWeight } from "@/lib/units";
+import { formatTopSet, formatVolume, formatWeight } from "@/lib/units";
 import { useResource } from "@/lib/useResource";
 import { useUnits } from "@/providers/UnitsProvider";
+
+function pickBestSet(sessions: { topWeightKg: number | null; topReps: number | null }[]) {
+  let best: { topWeightKg: number | null; topReps: number | null } | null = null;
+  for (const s of sessions) {
+    if (s.topWeightKg == null && s.topReps == null) continue;
+    if (!best) {
+      best = s;
+      continue;
+    }
+    const w = s.topWeightKg ?? 0;
+    const bw = best.topWeightKg ?? 0;
+    if (w > bw || (w === bw && (s.topReps ?? 0) > (best.topReps ?? 0))) {
+      best = s;
+    }
+  }
+  return best;
+}
 
 export default function ExercisePage() {
   const { exerciseId } = useParams<{ exerciseId: string }>();
@@ -24,26 +41,57 @@ export default function ExercisePage() {
   if (!exercise.data) return <LoadingCard label="Loading lift history" />;
   const data = exercise.data;
   const sessions = data.sessions.map((s) => s.workoutId === pending?.workoutId ? { ...s, anomalous: pending.anomaly } : s);
-  const clean = sessions.filter((s) => !s.anomalous), flagged = sessions.filter((s) => s.anomalous).reverse();
+  const clean = sessions.filter((s) => !s.anomalous);
+  const cleanNewestFirst = [...clean].reverse();
+  const flagged = sessions.filter((s) => s.anomalous).reverse();
+  const bestSet = pickBestSet(clean);
+  const bestSetLabel = formatTopSet(bestSet?.topWeightKg, bestSet?.topReps, unit);
   return <div className="stack"><header className="row"><Link className="icon-button" aria-label="Back to dashboard" href="/"><ArrowLeft size={18} /></Link>
     <div className="page-head"><span className="eyebrow">Exercise progression</span><h1>{data.exerciseTitle}</h1></div></header>
-    <div className="three-metrics">{[
-      { title: "Best Est. Max", value: formatWeight(data.bestE1rmKg, unit) },
-      { title: "Trend", value: TREND_META[data.trend].label, color: TREND_META[data.trend].color },
-      { title: "Next target", value: formatWeight(data.suggestedNextWeightKg, unit) },
-    ].map((metric) => <GlassCard key={metric.title}><h2 className="metric-label">{metric.title}</h2><p className={`metric-value ${metric.color || ""} ${data.trend === "INSUFFICIENT" && metric.title === "Trend" ? "long-metric" : ""}`}>{metric.value}</p></GlassCard>)}</div>
+    <div className="three-metrics">
+      <GlassCard>
+        <h2 className="metric-label">Best Set</h2>
+        <p className="metric-value">{bestSetLabel ?? formatWeight(data.bestE1rmKg, unit)}</p>
+        {bestSetLabel && data.bestE1rmKg != null && (
+          <span className="metric-sub">Est. 1RM {formatWeight(data.bestE1rmKg, unit)}</span>
+        )}
+      </GlassCard>
+      <GlassCard>
+        <h2 className="metric-label">Trend</h2>
+        <p className={`metric-value ${TREND_META[data.trend].color} ${data.trend === "INSUFFICIENT" ? "long-metric" : ""}`}>{TREND_META[data.trend].label}</p>
+      </GlassCard>
+      <GlassCard>
+        <h2 className="metric-label">Next target</h2>
+        <p className="metric-value">{formatWeight(data.suggestedNextWeightKg, unit)}</p>
+      </GlassCard>
+    </div>
     <StrengthProgressChart sessions={sessions} unit={unit} />
     <GlassCard amber={flagged.length > 0}><h2 className="mb-3">Flagged sessions</h2>
       {!flagged.length && <EmptyState title="No flagged sessions">All reviewed sessions are included in your progress.</EmptyState>}
-      {flagged.map((s) => <div key={s.workoutId} className="spread list-row"><Link href={`/workouts/${s.workoutId}`}>
-        <h3 className="row">{s.workoutTitle}<ArrowUpRight size={15} /></h3><p className="small muted">{fullDate(s.startedAt)} · {formatWeight(s.bestE1rmKg, unit)} est. max</p></Link>
-        <AnomalyToggle excluded disabled={!!pending} onChange={(value) => change(s.workoutId, exerciseId, value)} /></div>)}
+      {flagged.map((s) => {
+        const topSet = formatTopSet(s.topWeightKg, s.topReps, unit);
+        const sub = [fullDate(s.startedAt), topSet, s.bestE1rmKg != null && `Est. 1RM ${formatWeight(s.bestE1rmKg, unit)}`].filter(Boolean).join(" · ");
+        return <div key={s.workoutId} className="spread list-row"><Link href={`/workouts/${s.workoutId}`}>
+          <h3 className="row">{s.workoutTitle}<ArrowUpRight size={15} /></h3><p className="small muted">{sub}</p></Link>
+          <AnomalyToggle excluded disabled={!!pending} onChange={(value) => change(s.workoutId, exerciseId, value)} /></div>;
+      })}
     </GlassCard>
     <GlassCard><h2 className="mb-3">Clean session history</h2>
-      {!clean.length && <EmptyState title="No clean sessions yet" />}
-      {clean.map((s) => <Link key={s.workoutId} href={`/workouts/${s.workoutId}`} className="spread list-row"><div>
-        <h3>{s.workoutTitle}</h3><span className="eyebrow">{fullDate(s.startedAt)}</span></div>
-        <span className="small">Est. max <strong>{formatWeight(s.bestE1rmKg, unit)}</strong></span></Link>)}
+      {!cleanNewestFirst.length && <EmptyState title="No clean sessions yet" />}
+      {cleanNewestFirst.map((s) => {
+        const topSet = formatTopSet(s.topWeightKg, s.topReps, unit);
+        const meta = [
+          s.exerciseVolumeKg > 0 && `Vol ${formatVolume(s.exerciseVolumeKg, unit)}`,
+          topSet && s.bestE1rmKg != null && `Est. 1RM ${formatWeight(s.bestE1rmKg, unit)}`,
+        ].filter(Boolean).join(" · ");
+        return <Link key={s.workoutId} href={`/workouts/${s.workoutId}`} className="spread list-row">
+          <div><h3>{s.workoutTitle}</h3><span className="eyebrow">{fullDate(s.startedAt)}</span></div>
+          <div className="session-metric">
+            <strong>{topSet ?? formatWeight(s.bestE1rmKg, unit)}</strong>
+            {meta && <span className="small muted">{meta}</span>}
+          </div>
+        </Link>;
+      })}
     </GlassCard>
   </div>;
 }

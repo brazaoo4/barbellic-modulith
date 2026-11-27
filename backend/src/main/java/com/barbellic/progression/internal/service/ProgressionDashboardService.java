@@ -100,19 +100,45 @@ public class ProgressionDashboardService {
         List<UUID> exerciseIds = states.stream().map(s -> s.getId().getExerciseId()).toList();
         Map<UUID, ExerciseTemplate> templatesById = templateRepository.findAllById(exerciseIds).stream()
             .collect(Collectors.toMap(ExerciseTemplate::getId, Function.identity()));
+        Map<UUID, WorkoutSetRepository.LatestExerciseTopSetProjection> latestTopSetsByExerciseId = exerciseIds.isEmpty()
+            ? Map.of()
+            : workoutSetRepository.findLatestNonAnomalousTopSetsByUserId(userId).stream()
+                .collect(Collectors.toMap(
+                    WorkoutSetRepository.LatestExerciseTopSetProjection::getExerciseId,
+                    Function.identity(),
+                    (a, _) -> a
+                ));
 
         List<DashboardResponse.ExerciseProgressionSummary> tracked = states.stream()
             .map(s -> {
-                ExerciseTemplate tpl = templatesById.get(s.getId().getExerciseId());
+                UUID exerciseId = s.getId().getExerciseId();
+                ExerciseTemplate tpl = templatesById.get(exerciseId);
+                WorkoutSetRepository.LatestExerciseTopSetProjection topSet = latestTopSetsByExerciseId.get(exerciseId);
                 return new DashboardResponse.ExerciseProgressionSummary(
-                    s.getId().getExerciseId(),
+                    exerciseId,
                     tpl != null ? tpl.getTitle() : "Unknown Exercise",
                     s.getBestE1rmKg() != null ? s.getBestE1rmKg().doubleValue() : null,
                     s.getTrendStatus(),
                     (s.getSuggestedNextWeightKg() != null) ? s.getSuggestedNextWeightKg().doubleValue() : null,
+                    topSet != null && topSet.getTopWeightKg() != null ? topSet.getTopWeightKg().doubleValue() : null,
+                    topSet != null ? topSet.getTopReps() : null,
                     s.getUpdatedAt()
                 );
             })
+            .sorted(
+                Comparator.comparing(
+                        (DashboardResponse.ExerciseProgressionSummary s) ->
+                            s.lastTopWeightKg() == null && s.bestE1rmKg() == null
+                    )
+                    .thenComparing(
+                        DashboardResponse.ExerciseProgressionSummary::updatedAt,
+                        Comparator.nullsLast(Comparator.reverseOrder())
+                    )
+                    .thenComparing(
+                        DashboardResponse.ExerciseProgressionSummary::exerciseTitle,
+                        String.CASE_INSENSITIVE_ORDER
+                    )
+            )
             .toList();
 
         List<DashboardResponse.RecentWorkoutSummary> summaries = recentWorkouts.stream()

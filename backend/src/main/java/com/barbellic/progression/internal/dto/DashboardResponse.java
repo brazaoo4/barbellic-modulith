@@ -21,6 +21,8 @@ public record DashboardResponse(
         @Nullable Double bestE1rmKg,
         TrendStatus trend,
         @Nullable Double suggestedNextWeightKg,
+        @Nullable Double lastTopWeightKg,
+        @Nullable Integer lastTopReps,
         Instant updatedAt
     ) {}
 

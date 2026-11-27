@@ -1,17 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { ArrowUpRight, ChevronRight, Plus, X } from "lucide-react";
 import { TrainingLoadMeter } from "@/components/charts/TrainingLoadMeter";
-import { WeeklyVolumeChart } from "@/components/charts/WeeklyVolumeChart";
+import { WeeklyVolumeChart, type VolumeRange } from "@/components/charts/WeeklyVolumeChart";
 import { MeasurementDialog } from "@/components/body/MeasurementDialog";
 import { SyncButton } from "@/components/connections/SyncButton";
+import { TrackedLiftsCard } from "@/components/dashboard/TrackedLiftsCard";
 import { EmptyState, ErrorCard, LoadingCard } from "@/components/ui/EmptyState";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { getHevyStatus } from "@/lib/api/connections";
 import { getDashboard, getWeeklyVolume, listMeasurements, listWorkouts } from "@/lib/api/progression";
-import { TREND_META } from "@/lib/copy/labels";
 import { shortDate, timeAgo } from "@/lib/format";
 import { formatVolume, formatWeight } from "@/lib/units";
 import { useResource } from "@/lib/useResource";
@@ -29,7 +29,9 @@ function OnboardingPrompt() {
 }
 
 export default function Home() {
-  const dashboard = useResource(getDashboard), weeks = useResource(getWeeklyVolume);
+  const [volumeWeeks, setVolumeWeeks] = useState<VolumeRange>("12");
+  const loadVolume = useCallback(() => getWeeklyVolume(Number(volumeWeeks)), [volumeWeeks]);
+  const dashboard = useResource(getDashboard), weeks = useResource(loadVolume);
   const hevy = useResource(getHevyStatus), body = useResource(listMeasurements);
   const [logOpen, setLogOpen] = useState(false);
   const { unit } = useUnits();
@@ -53,13 +55,10 @@ export default function Home() {
             {formatVolume(data.totalVolumeLast30DaysKg, unit).split(" ")[0]} <small>{unit}</small></p></GlassCard>
           <GlassCard><h2 className="metric-label">Workouts</h2><p className="stat-value">{data.workoutsCompletedLast30Days} <small>sessions</small></p></GlassCard>
         </div></div>}</div>
-      <div className="dash-side">{weeks.error ? <ErrorCard error={weeks.error} retry={weeks.reload} /> : weeks.data ? <WeeklyVolumeChart weeks={weeks.data} unit={unit} /> : <LoadingCard label="Loading weekly volume" />}</div>
-      {data && <><GlassCard className="dash-wide"><div className="spread mb-3"><h2>Tracked lifts</h2><span className="eyebrow">Strength trends</span></div>
-        {!data.trackedExercises.length && <EmptyState title="Your lifts will appear here">Sync a workout to start tracking strength.</EmptyState>}
-        {data.trackedExercises.map((lift) => <Link key={lift.exerciseId} href={`/exercises/${lift.exerciseId}`} className="list-row spread">
-          <div className="min-w-0"><h3>{lift.exerciseTitle}</h3><p className="small muted">Est. max {formatWeight(lift.bestE1rmKg, unit)} · Next target {formatWeight(lift.suggestedNextWeightKg, unit)}</p></div>
-          <span className={`small row font-semibold ${TREND_META[lift.trend].color}`}><i className="dot" />{TREND_META[lift.trend].label}</span>
-        </Link>)}</GlassCard>
+      <div className="dash-side">{weeks.error ? <ErrorCard error={weeks.error} retry={weeks.reload} /> : (weeks.data || weeks.pending) ? (
+        <WeeklyVolumeChart weeks={weeks.data ?? []} unit={unit} range={volumeWeeks} onRangeChange={setVolumeWeeks} loading={weeks.pending && !weeks.data} />
+      ) : <LoadingCard label="Loading weekly volume" />}</div>
+      {data && <><TrackedLiftsCard className="dash-wide" exercises={data.trackedExercises} unit={unit} />
         <GlassCard className="dash-side"><div className="spread mb-3"><h2>Recent workouts</h2><Link className="text-link small" href="/workouts">View all</Link></div>
           {!data.recentWorkouts.length && <EmptyState title="No workouts in the last 30 days">Your full history is in Workouts.</EmptyState>}
           {data.recentWorkouts.map((w) => <Link key={w.workoutId} href={`/workouts/${w.workoutId}`} className="list-row spread">
