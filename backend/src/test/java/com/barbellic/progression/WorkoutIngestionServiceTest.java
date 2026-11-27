@@ -278,4 +278,36 @@ class WorkoutIngestionServiceTest {
         assertThat(workoutCaptor.getValue().getSets()).singleElement().satisfies(ws -> assertThat(ws.isAnomaly()).isTrue());
         assertThat(flagsCaptor.getValue()).isEmpty();
     }
+
+    @Test
+    @DisplayName("upsert: unilateral exercise halves reps for e1RM while preserving total logged volume")
+    void upsert_unilateralExercise_halvesRepsForE1rmAndPreservesVolume() {
+        when(workoutRepository.findByUserIdAndHevyWorkoutId(userId, "w_unilat")).thenReturn(Optional.empty());
+        when(workoutRepository.saveAndFlush(any(Workout.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        ExerciseTemplate template = new ExerciseTemplate(userId, "tpl_curls", "tpl_curls", "Standing Leg Curls");
+        template.setUnilateral(true);
+        ReflectionTestUtils.setField(template, "id", benchId);
+        when(templateRepository.findByUserIdAndExerciseKey(userId, "tpl_curls")).thenReturn(Optional.of(template));
+        when(plateauAnalyzer.assessSession(any(), any(), any(), any(), any(), anyDouble())).thenReturn(Optional.empty());
+
+        var event = new WorkoutSyncedEvent(
+            userId,
+            "w_unilat",
+            "Lower",
+            Instant.parse("2026-11-22T10:00:00Z"),
+            null,
+            List.of(new WorkoutSyncedEvent.SetData(0, "Standing Leg Curls", "tpl_curls", 0, SetType.NORMAL, 20.0, 20, null, null, null))
+        );
+
+        ingestionService.upsert(event);
+
+        ArgumentCaptor<Workout> workoutCaptor = ArgumentCaptor.forClass(Workout.class);
+        verify(progressionAnalyzer).recomputeAndPublish(workoutCaptor.capture(), any(), any(), any());
+
+        WorkoutSet savedSet = workoutCaptor.getValue().getSets().getFirst();
+        assertThat(savedSet.getReps()).isEqualTo(20);
+        assertThat(savedSet.getCalculatedE1rm()).isEqualByComparingTo("26.67");
+        assertThat(workoutCaptor.getValue().getTotalVolumeKg()).isEqualByComparingTo("400.00");
+    }
 }

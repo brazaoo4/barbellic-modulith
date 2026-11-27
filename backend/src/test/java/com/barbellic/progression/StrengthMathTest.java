@@ -41,6 +41,22 @@ class StrengthMathTest {
     }
 
     @Test
+    @DisplayName("effectiveReps & unilateral brzyckiE1rm: halves combined unilateral reps (floor, min 1) for e1RM")
+    void unilateralEffectiveRepsAndBrzyckiE1rm() {
+        assertThat(StrengthMath.effectiveReps(20, true)).isEqualTo(10);
+        assertThat(StrengthMath.effectiveReps(22, true)).isEqualTo(11);
+        assertThat(StrengthMath.effectiveReps(23, true)).isEqualTo(11);
+        assertThat(StrengthMath.effectiveReps(24, true)).isEqualTo(12);
+        assertThat(StrengthMath.effectiveReps(1, true)).isEqualTo(1);
+        assertThat(StrengthMath.effectiveReps(0, true)).isEqualTo(0);
+        assertThat(StrengthMath.effectiveReps(20, false)).isEqualTo(20);
+
+        assertThat(StrengthMath.brzyckiE1rm(20.0, 20, true).orElseThrow()).isCloseTo(26.67, within(0.01));
+        assertThat(StrengthMath.brzyckiE1rm(22.5, 22, true).orElseThrow()).isCloseTo(31.15, within(0.01));
+        assertThat(StrengthMath.brzyckiE1rm(20.0, 26, true)).isEmpty();
+    }
+
+    @Test
     @DisplayName("suggestNextWeight: increments load when top of rep range hit at RPE <= 8.5 or null")
     void suggestNextWeight_whenEarnedJump_shouldIncreaseByIncrement() {
         var range = new StrengthMath.RepRange(6, 10);

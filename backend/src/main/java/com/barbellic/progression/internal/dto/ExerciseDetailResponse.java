@@ -11,6 +11,7 @@ import java.util.UUID;
 public record ExerciseDetailResponse(
     UUID exerciseId,
     String exerciseTitle,
+    boolean unilateral,
     @Nullable Double bestE1rmKg,
     TrendStatus trend,
     @Nullable Double suggestedNextWeightKg,

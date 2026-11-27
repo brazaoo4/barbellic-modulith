@@ -182,6 +182,18 @@ test("exercise progress separates flagged sessions and coach keeps its note feed
   await expect(page.locator(".plot-pill")).toContainText("est. 1RM");
   await page.getByRole("radio", { name: "Keep real" }).click();
   await expect(page.locator("[data-series=flagged]")).toHaveCount(0);
+  await Promise.all([
+    page.waitForResponse((res) => res.url().includes(`/exercises/${exerciseId}/unilateral`) && res.request().method() === "PATCH"),
+    page.getByRole("radio", { name: "Unilateral (÷2)" }).check(),
+  ]);
+  await expect(page.getByText("2/side", { exact: false }).first()).toBeVisible();
+  expect(state.calls.some((c) => c.path === `/progression/exercises/${exerciseId}/unilateral` && c.method === "PATCH" && c.csrf === "journal-csrf")).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await Promise.all([
+    page.waitForResponse((res) => res.url().includes(`/exercises/${exerciseId}/unilateral`) && res.request().method() === "PATCH"),
+    page.getByRole("radio", { name: "Standard" }).check(),
+  ]);
+  await expect(page.getByText("2/side", { exact: false })).toHaveCount(0);
   state.admin.provider = "GEMINI";
   state.admin.modelName = "gemini-3.5-flash-lite";
   await page.getByRole("link", { name: "Coach", exact: true }).click();

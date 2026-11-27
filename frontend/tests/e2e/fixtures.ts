@@ -22,7 +22,7 @@ function fixtures() {
   const dashboard: DashboardResponse = {
     totalVolumeLast30DaysKg: 33400, workoutsCompletedLast30Days: 12, acwr: { acuteLoad: 8050, chronicWeeklyLoad: 7000, ratio: 1.15, zone: "SWEET_SPOT" },
     trackedExercises: [
-      { exerciseId, exerciseTitle: "Barbell Bench Press", trend: "GAINING", bestE1rmKg: 113, suggestedNextWeightKg: 102.5, lastTopWeightKg: 100, lastTopReps: 5, updatedAt: date },
+      { exerciseId, exerciseTitle: "Barbell Bench Press", trend: "GAINING", bestE1rmKg: 113, suggestedNextWeightKg: 102.5, lastTopWeightKg: 100, lastTopReps: 5, unilateral: false, updatedAt: date },
       { exerciseId: squatId, exerciseTitle: "Back Squat", trend: "PLATEAU", bestE1rmKg: 152, suggestedNextWeightKg: 132.5, lastTopWeightKg: 130, lastTopReps: 5, updatedAt: date },
       { exerciseId: "80000000-0000-4000-8000-000000000003", exerciseTitle: "Romanian Deadlift", trend: "GAINING", bestE1rmKg: 145, suggestedNextWeightKg: 122.5, lastTopWeightKg: 120, lastTopReps: 6, updatedAt: date },
       { exerciseId: "80000000-0000-4000-8000-000000000004", exerciseTitle: "Overhead Press", trend: "PLATEAU", bestE1rmKg: 72.5, suggestedNextWeightKg: 60, lastTopWeightKg: 60, lastTopReps: 6, updatedAt: date },
@@ -40,10 +40,10 @@ function fixtures() {
   const detail: WorkoutDetailResponse = {
     workoutId, hevyWorkoutId: "hevy-1", title: "Upper Push", startedAt: date, endedAt: history[0].endedAt, totalVolumeKg: 0, hasAnomalies: true,
     exercises: [
-      { exerciseId, exerciseTitle: set.exerciseTitle, exerciseIndex: 0, hasAnomalies: true, overrideResolution: null, suggestedNextWeightKg: 102.5, trend: "GAINING", sets: [
+      { exerciseId, exerciseTitle: set.exerciseTitle, exerciseIndex: 0, hasAnomalies: true, overrideResolution: null, suggestedNextWeightKg: 102.5, trend: "GAINING", unilateral: false, sets: [
         { ...set, setId: "warmup", setType: "WARMUP", weightKg: 40, calculatedE1rm: null, isAnomaly: false }, { ...set, setIndex: 1 },
       ] },
-      { exerciseId, exerciseTitle: set.exerciseTitle, exerciseIndex: 1, hasAnomalies: true, overrideResolution: null, suggestedNextWeightKg: 102.5, trend: "GAINING", sets: [{ ...set, setId: "set-2", exerciseIndex: 1 }] },
+      { exerciseId, exerciseTitle: set.exerciseTitle, exerciseIndex: 1, hasAnomalies: true, overrideResolution: null, suggestedNextWeightKg: 102.5, trend: "GAINING", unilateral: false, sets: [{ ...set, setId: "set-2", exerciseIndex: 1 }] },
       { exerciseId: squatId, exerciseTitle: "Sled push", exerciseIndex: 2, hasAnomalies: false, overrideResolution: null, sets: [
         { ...set, setId: "timed", exerciseId: squatId, exerciseTitle: "Sled push", exerciseIndex: 2, weightKg: null, reps: null, isAnomaly: false, durationSec: 60, distanceMeters: 40, calculatedE1rm: null },
       ] },
@@ -55,7 +55,7 @@ function fixtures() {
     startedAt: new Date(Date.parse(date) - (7 - i) * 6 * 86400000).toISOString(), bestE1rmKg: weight, topWeightKg: topWeights[i], topReps: 5,
     exerciseVolumeKg: 1200 + i * 100, anomalous: i === 5, overrideResolution: null,
   }));
-  const exercise: ExerciseDetailResponse = { exerciseId, exerciseTitle: set.exerciseTitle, bestE1rmKg: 113, trend: "GAINING", suggestedNextWeightKg: 102.5, updatedAt: date, sessions, flaggedSessions: sessions.filter((s) => s.anomalous) };
+  const exercise: ExerciseDetailResponse = { exerciseId, exerciseTitle: set.exerciseTitle, unilateral: false, bestE1rmKg: 113, trend: "GAINING", suggestedNextWeightKg: 102.5, updatedAt: date, sessions, flaggedSessions: sessions.filter((s) => s.anomalous) };
   const report: CoachingReportResponse = { reportId: "report-1", workoutId, modelProvider: "PROMPT_PACK_ONLY", analysisMarkdown: null, fallbackUsed: false,
     fallbackReason: null, portablePromptPackMarkdown: "# Upper Push\n\nReview my training load and recovery.", estimatedPromptTokens: 830, generatedAt: date };
   const weeks: WeeklyVolumePoint[] = [1300, 1470, 1890, 2010, 1980, 2230, 2480, 2510, 2810, 3010, 3100, 3400].map((volume, i) => ({
@@ -129,6 +129,10 @@ export async function mockJournal(context: BrowserContext) {
     }
     if (path === `/progression/workouts/${workoutId}`) return json(state.detail);
     if (path === `/progression/exercises/${exerciseId}`) return json(state.exercise);
+    if (path === `/progression/exercises/${exerciseId}/unilateral` && method === "PATCH") {
+      state.exercise.unilateral = Boolean(body.unilateral);
+      return json(state.exercise);
+    }
     if (path.endsWith("/anomaly") && method === "PATCH") {
       if (state.patchFailure) return problem(409, "The workout changed. Try again.");
       const anomaly = Boolean(body.anomaly);

@@ -52,6 +52,8 @@ public interface WorkoutSetRepository extends JpaRepository<WorkoutSet, UUID> {
 
     Optional<WorkoutSet> findByIdAndWorkoutUserId(UUID id, UUID userId);
 
+    List<WorkoutSet> findByWorkoutUserIdAndExerciseId(UUID userId, UUID exerciseId);
+
     @Query(value = """
         SELECT MAX(ws.calculated_e1rm) AS session_best
         FROM workout_sets ws

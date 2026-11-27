@@ -35,6 +35,9 @@ public class ExerciseTemplate {
     @Column(name = "equipment_category")
     private String equipmentCategory;
 
+    @Column(name = "unilateral", nullable = false)
+    private boolean unilateral = false;
+
     protected ExerciseTemplate() {}
 
     public ExerciseTemplate(UUID userId, String exerciseKey, String hevyTemplateId, String title) {
@@ -54,4 +57,6 @@ public class ExerciseTemplate {
     public void setMuscleGroup(String muscleGroup) { this.muscleGroup = muscleGroup; }
     public String getEquipmentCategory() { return equipmentCategory; }
     public void setEquipmentCategory(String equipmentCategory) { this.equipmentCategory = equipmentCategory; }
+    public boolean isUnilateral() { return unilateral; }
+    public void setUnilateral(boolean unilateral) { this.unilateral = unilateral; }
 }

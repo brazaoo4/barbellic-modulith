@@ -66,6 +66,7 @@ it("explains Gaining, Steady, Insufficient, and short-list fallbacks naturally",
   expect(describeNextTarget("PLATEAU", true)).toBe("Hold weight and aim for more reps");
 
   expect(describeTrend("INSUFFICIENT", gaining.slice(0, 3), "kg").summary).toBe("3 of 5 sessions logged");
+  expect(describeTrend("INSUFFICIENT", gaining.slice(0, 3), "kg", true).detail).toContain("1–12 per side");
   expect(describeTrend("DECLINING", gaining.slice(0, 3), "kg").summary).toBe("Based on your last 5 sessions");
   expect(describeNextTarget("GAINING", false)).toBeNull();
 });

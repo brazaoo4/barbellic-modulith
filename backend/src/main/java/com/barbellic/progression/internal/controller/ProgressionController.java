@@ -27,6 +27,8 @@ public class ProgressionController {
 
     public record ToggleAnomalyRequest(boolean anomaly) {}
 
+    public record ToggleUnilateralRequest(boolean unilateral) {}
+
     @GetMapping("/dashboard")
     public ResponseEntity<DashboardResponse> getDashboard(@CurrentUser AuthenticatedUser user) {
         return ResponseEntity.ok(dashboardService.getDashboard(user.userId()));
@@ -57,6 +59,18 @@ public class ProgressionController {
         @RequestParam(defaultValue = "50") int limit
     ) {
         return ResponseEntity.ok(dashboardService.getExerciseDetail(user.userId(), exerciseId, limit));
+    }
+
+    @PatchMapping("/exercises/{exerciseId}/unilateral")
+    public ResponseEntity<ExerciseDetailResponse> toggleExerciseUnilateral(
+        @CurrentUser AuthenticatedUser user,
+        @PathVariable UUID exerciseId,
+        @RequestParam(defaultValue = "50") int limit,
+        @RequestBody ToggleUnilateralRequest request
+    ) {
+        return ResponseEntity.ok(
+            dashboardService.toggleExerciseUnilateral(user.userId(), exerciseId, request.unilateral(), limit)
+        );
     }
 
     @GetMapping("/volume/weekly")

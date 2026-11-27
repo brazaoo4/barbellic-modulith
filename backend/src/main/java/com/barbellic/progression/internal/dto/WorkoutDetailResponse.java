@@ -33,6 +33,7 @@ public record WorkoutDetailResponse(
         @Nullable AnomalyResolution overrideResolution,
         @Nullable Double suggestedNextWeightKg,
         @Nullable TrendStatus trend,
+        boolean unilateral,
         List<WorkoutSetDetail> sets
     ) {}
 

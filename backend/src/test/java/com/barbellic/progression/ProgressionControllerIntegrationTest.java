@@ -420,4 +420,71 @@ class ProgressionControllerIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.length()").value(1));
     }
+
+    @Test
+    @DisplayName("PATCH /exercises/{id}/unilateral: retroactively recalculates e1RM, trend, and next target while preserving volume")
+    void toggleExerciseUnilateral_recalculatesHistoryAndEnforcesTenantIsolation() throws Exception {
+        Cookie cookieA = registerAndGetCookie("uni_a@barbellic.io");
+        Cookie cookieB = registerAndGetCookie("uni_b@barbellic.io");
+        UUID userA = userRepository.findByEmail("uni_a@barbellic.io").orElseThrow().getId();
+
+        ExerciseTemplate curls = templateRepository.save(new ExerciseTemplate(userA, "tpl_leg_curl", "tpl_leg_curl", "Standing Leg Curls"));
+        stateRepository.save(new ExerciseProgressionState(
+            new ExerciseProgressionStateId(userA, curls.getId()),
+            null,
+            TrendStatus.INSUFFICIENT,
+            null
+        ));
+
+        double[] weights = {15.0, 17.5, 20.0, 20.0, 22.5};
+        int[] reps = {20, 20, 20, 22, 22};
+        for (int i = 0; i < 5; i++) {
+            Workout w = new Workout(
+                userA,
+                "hw_uni_" + i,
+                "Lower " + (i + 1),
+                Instant.now().minus(25L - i * 5L, ChronoUnit.DAYS),
+                null
+            );
+            w.getSets().add(new WorkoutSet(
+                w, curls.getId(), 0, 0, SetType.NORMAL,
+                BigDecimal.valueOf(weights[i]), reps[i], null, null, null, null, false
+            ));
+            w.recalculateCleanVolumeKg();
+            workoutRepository.save(w);
+        }
+
+        mockMvc.perform(patch("/api/v1/progression/exercises/{id}/unilateral", curls.getId())
+                .cookie(cookieA)
+                .with(spaCsrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(new ProgressionController.ToggleUnilateralRequest(true))))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.unilateral").value(true))
+            .andExpect(jsonPath("$.bestE1rmKg").value(31.15))
+            .andExpect(jsonPath("$.trend").value("GAINING"))
+            .andExpect(jsonPath("$.suggestedNextWeightKg").value(22.5))
+            .andExpect(jsonPath("$.sessions.length()").value(5))
+            .andExpect(jsonPath("$.sessions[4].bestE1rmKg").value(31.15))
+            .andExpect(jsonPath("$.sessions[4].exerciseVolumeKg").value(495.0));
+
+        // Toggling back to standard mode clears high-rep e1RM and returns INSUFFICIENT
+        mockMvc.perform(patch("/api/v1/progression/exercises/{id}/unilateral", curls.getId())
+                .cookie(cookieA)
+                .with(spaCsrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(new ProgressionController.ToggleUnilateralRequest(false))))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.unilateral").value(false))
+            .andExpect(jsonPath("$.bestE1rmKg").doesNotExist())
+            .andExpect(jsonPath("$.trend").value("INSUFFICIENT"));
+
+        // Cross-tenant returns 404
+        mockMvc.perform(patch("/api/v1/progression/exercises/{id}/unilateral", curls.getId())
+                .cookie(cookieB)
+                .with(spaCsrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(new ProgressionController.ToggleUnilateralRequest(true))))
+            .andExpect(status().isNotFound());
+    }
 }

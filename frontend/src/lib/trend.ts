@@ -31,13 +31,16 @@ export function describeTrend(
   trend: TrendStatus,
   cleanSessions: ExerciseSessionPoint[],
   unit: Unit,
+  unilateral = false,
 ): TrendExplanation {
   const e1rmSessions = cleanSessions.filter((s) => s.bestE1rmKg !== null);
 
   if (trend === "INSUFFICIENT") {
     return {
       summary: `${e1rmSessions.length} of 5 sessions logged`,
-      detail: "Log at least 5 sessions with working sets of 1–12 reps so Barbellic can spot your strength trend.",
+      detail: unilateral
+        ? "Log at least 5 sessions with working sets of 2–24 combined reps (1–12 per side) so Barbellic can spot your strength trend."
+        : "Log at least 5 sessions with working sets of 1–12 reps so Barbellic can spot your strength trend.",
     };
   }
 

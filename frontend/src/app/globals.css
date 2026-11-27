@@ -122,6 +122,7 @@ button:disabled { cursor: default; opacity: .55; }
 .auth-sheet { width: min(100%, 27rem); padding: clamp(1.3rem, 5vw, 2.4rem); }
 .empty-state { padding: 1rem 0; }
 .skeleton { height: 4.5rem; border-radius: .85rem; background: linear-gradient(110deg, rgb(90 100 120 / 5%), rgb(255 255 255 / 72%), rgb(90 100 120 / 6%)); }
+header:has(.info-tip button[aria-expanded="true"]),
 .glass-panel:has(.info-tip button[aria-expanded="true"]),
 .glass-panel-amber:has(.info-tip button[aria-expanded="true"]) {
   position: relative;

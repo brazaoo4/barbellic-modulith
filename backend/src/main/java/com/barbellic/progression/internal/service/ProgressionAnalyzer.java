@@ -94,7 +94,8 @@ public class ProgressionAnalyzer {
                 workout.getUserId(),
                 exerciseId,
                 template.getTitle(),
-                currentSessionBest
+                currentSessionBest,
+                template.isUnilateral()
             ));
         }
 
@@ -131,6 +132,16 @@ public class ProgressionAnalyzer {
         String exerciseTitle,
         Double currentSessionNonAnomalousBest
     ) {
+        return recomputeExercise(userId, exerciseId, exerciseTitle, currentSessionNonAnomalousBest, false);
+    }
+
+    public WorkoutAnalyzedEvent.ExerciseInsight recomputeExercise(
+        UUID userId,
+        UUID exerciseId,
+        String exerciseTitle,
+        Double currentSessionNonAnomalousBest,
+        boolean unilateral
+    ) {
         var stateId = new ExerciseProgressionStateId(userId, exerciseId);
         Optional<ExerciseProgressionState> existingOpt = stateRepository.findById(stateId);
         BigDecimal previousBest = existingOpt.map(ExerciseProgressionState::getBestE1rmKg).orElse(null);
@@ -162,7 +173,7 @@ public class ProgressionAnalyzer {
             .map(top -> {
                 double next = StrengthMath.suggestNextWeight(
                     top.getWeightKg().doubleValue(),
-                    top.getReps(),
+                    StrengthMath.effectiveReps(top.getReps(), unilateral),
                     top.getRpe() != null ? top.getRpe().doubleValue() : null,
                     trend,
                     DEFAULT_REP_RANGE,

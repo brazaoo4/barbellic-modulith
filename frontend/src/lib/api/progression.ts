@@ -14,5 +14,10 @@ export function listWorkouts(page = 0, size = 20, hasAnomalies?: boolean) {
 }
 export const getWorkout = (id: string) => api<WorkoutDetailResponse>(`${root}/workouts/${encodeURIComponent(id)}`);
 export const getExercise = (id: string, limit = 50) => api<ExerciseDetailResponse>(`${root}/exercises/${encodeURIComponent(id)}?limit=${limit}`);
+export const setExerciseUnilateral = (exerciseId: string, unilateral: boolean, limit = 50) =>
+  api<ExerciseDetailResponse>(`${root}/exercises/${encodeURIComponent(exerciseId)}/unilateral?limit=${limit}`, {
+    method: "PATCH",
+    body: { unilateral },
+  });
 export const setAnomaly = (workoutId: string, exerciseId: string, anomaly: boolean) =>
   api<void>(`${root}/workouts/${encodeURIComponent(workoutId)}/exercises/${encodeURIComponent(exerciseId)}/anomaly`, { method: "PATCH", body: { anomaly } });

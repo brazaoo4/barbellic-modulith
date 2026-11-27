@@ -1,0 +1,2 @@
+ALTER TABLE exercise_templates
+    ADD COLUMN unilateral BOOLEAN NOT NULL DEFAULT FALSE;

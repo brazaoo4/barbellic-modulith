@@ -7,14 +7,15 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { GlassCard } from "@/components/ui/GlassCard";
 import type { ExerciseProgressionSummary } from "@/lib/api/types";
 import { TREND_META } from "@/lib/copy/labels";
-import { formatTopSet, formatWeight, type Unit } from "@/lib/units";
+import { formatTopSet, formatWeight, perSideReps, type Unit } from "@/lib/units";
 
 const PAGE_SIZE = 6;
 
 function liftSubtitle(lift: ExerciseProgressionSummary, unit: Unit) {
   const topSet = formatTopSet(lift.lastTopWeightKg, lift.lastTopReps, unit);
+  const perSide = lift.unilateral ? perSideReps(lift.lastTopReps) : null;
   const next = lift.suggestedNextWeightKg != null ? `Next ${formatWeight(lift.suggestedNextWeightKg, unit)}` : null;
-  if (topSet) return [`Last ${topSet}`, next].filter(Boolean).join(" · ");
+  if (topSet) return [`Last ${topSet}${perSide != null ? ` (${perSide}/side)` : ""}`, next].filter(Boolean).join(" · ");
   if (lift.bestE1rmKg != null) return [`Est. 1RM ${formatWeight(lift.bestE1rmKg, unit)}`, next].filter(Boolean).join(" · ");
   return "No weighted sets yet";
 }

@@ -22,6 +22,7 @@ export function useResource<T>(load: () => Promise<T>) {
     return () => { active = false; };
   }, [load, version]);
   const reload = useCallback(() => setVersion((value) => value + 1), []);
+  const setData = useCallback((data: T) => setResult({ load, version, data }), [load, version]);
   const current = result?.load === load ? result : undefined;
-  return { data: current?.data, error: current?.version === version ? current.error : undefined, pending: current?.version !== version, reload };
+  return { data: current?.data, error: current?.version === version ? current.error : undefined, pending: current?.version !== version, reload, setData };
 }

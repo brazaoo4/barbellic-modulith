@@ -291,7 +291,7 @@ class ProgressionDashboardServiceTest {
         verify(overrideRepository).save(overrideCaptor.capture());
         assertThat(overrideCaptor.getValue().getResolution()).isEqualTo(AnomalyResolution.CONFIRMED_REAL);
 
-        verify(progressionAnalyzer).recomputeExercise(userA, exerciseId, "Squat", null);
+        verify(progressionAnalyzer).recomputeExercise(userA, exerciseId, "Squat", null, false);
         verify(redisTemplate).delete("cache:dashboard:" + userA);
     }
 
@@ -363,7 +363,7 @@ class ProgressionDashboardServiceTest {
         verify(overrideRepository).save(overrideCaptor.capture());
         assertThat(overrideCaptor.getValue().getResolution()).isEqualTo(AnomalyResolution.CONFIRMED_REAL);
 
-        verify(progressionAnalyzer).recomputeExercise(userA, exerciseId, "Bench Press", null);
+        verify(progressionAnalyzer).recomputeExercise(userA, exerciseId, "Bench Press", null, false);
         verify(redisTemplate).delete("cache:dashboard:" + userA);
     }
 
@@ -396,7 +396,7 @@ class ProgressionDashboardServiceTest {
         ArgumentCaptor<WorkoutAnomalyOverride> overrideCaptor = ArgumentCaptor.forClass(WorkoutAnomalyOverride.class);
         verify(overrideRepository).save(overrideCaptor.capture());
         assertThat(overrideCaptor.getValue().getResolution()).isEqualTo(AnomalyResolution.CONFIRMED_ANOMALY);
-        verify(progressionAnalyzer).recomputeExercise(userA, exerciseId, "Cable Row", null);
+        verify(progressionAnalyzer).recomputeExercise(userA, exerciseId, "Cable Row", null, false);
         verify(redisTemplate).delete("cache:dashboard:" + userA);
     }
 
@@ -453,5 +453,68 @@ class ProgressionDashboardServiceTest {
 
         verify(workoutRepository, never()).saveAndFlush(any());
         verifyNoInteractions(overrideRepository, progressionAnalyzer, redisTemplate);
+    }
+
+    @Test
+    @DisplayName("toggleExerciseUnilateral: recalculates existing working set e1RM, skips warmup, recomputes state, evicts cache, and returns fresh detail")
+    void toggleExerciseUnilateral_recalculatesSetsRecomputesStateAndEvictsCache() {
+        UUID exerciseId = UUID.randomUUID();
+        ExerciseTemplate curls = new ExerciseTemplate(userA, "tpl_curls", "tpl_curls", "Standing Leg Curls");
+        ReflectionTestUtils.setField(curls, "id", exerciseId);
+
+        Workout workout = new Workout(userA, "hw_u1", "Lower", Instant.parse("2026-11-22T10:00:00Z"), null);
+        WorkoutSet workingSet = new WorkoutSet(
+            workout, exerciseId, 0, 0, SetType.NORMAL,
+            new BigDecimal("20.00"), 20, null, null, null, null, false
+        );
+        WorkoutSet warmupSet = new WorkoutSet(
+            workout, exerciseId, 0, 1, SetType.WARMUP,
+            new BigDecimal("10.00"), 20, null, null, null, new BigDecimal("13.33"), false
+        );
+
+        when(templateRepository.findByIdAndUserId(exerciseId, userA)).thenReturn(Optional.of(curls));
+        when(workoutSetRepository.findByWorkoutUserIdAndExerciseId(userA, exerciseId))
+            .thenReturn(List.of(workingSet, warmupSet));
+        when(stateRepository.findById(new ExerciseProgressionStateId(userA, exerciseId)))
+            .thenReturn(Optional.of(new ExerciseProgressionState(
+                new ExerciseProgressionStateId(userA, exerciseId),
+                new BigDecimal("26.67"),
+                TrendStatus.INSUFFICIENT,
+                new BigDecimal("20.00")
+            )));
+        when(overrideRepository.findByIdUserIdAndIdExerciseKey(userA, "tpl_curls")).thenReturn(List.of());
+        when(workoutSetRepository.findExerciseSessionHistory(userA, exerciseId, 50)).thenReturn(List.of());
+
+        var principal = new AuthenticatedUser(userA, "a@barbellic.io", Role.ROLE_USER);
+        var response = controller.toggleExerciseUnilateral(
+            principal, exerciseId, 50, new ProgressionController.ToggleUnilateralRequest(true)
+        );
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(curls.isUnilateral()).isTrue();
+        assertThat(workingSet.getCalculatedE1rm()).isEqualByComparingTo("26.67");
+        assertThat(warmupSet.getCalculatedE1rm()).isNull();
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().unilateral()).isTrue();
+        verify(workoutSetRepository).saveAll(List.of(workingSet, warmupSet));
+        verify(workoutSetRepository).flush();
+        verify(progressionAnalyzer).recomputeExercise(userA, exerciseId, "Standing Leg Curls", null, true);
+        verify(redisTemplate).delete("cache:dashboard:" + userA);
+    }
+
+    @Test
+    @DisplayName("toggleExerciseUnilateral: cross-tenant exercise returns 404 Not Found")
+    void toggleExerciseUnilateral_otherUsersExercise_returns404() {
+        UUID exerciseId = UUID.randomUUID();
+        when(templateRepository.findByIdAndUserId(exerciseId, userB)).thenReturn(Optional.empty());
+
+        var principalB = new AuthenticatedUser(userB, "b@barbellic.io", Role.ROLE_USER);
+        assertThatThrownBy(() -> controller.toggleExerciseUnilateral(
+            principalB, exerciseId, 50, new ProgressionController.ToggleUnilateralRequest(true)
+        ))
+            .isInstanceOf(ResponseStatusException.class)
+            .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND));
+
+        verifyNoInteractions(workoutSetRepository, progressionAnalyzer, redisTemplate);
     }
 }

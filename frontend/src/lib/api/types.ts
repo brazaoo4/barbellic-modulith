@@ -22,7 +22,7 @@ export interface NotificationConnectionStatus { channel: NotificationChannel; co
 export interface AcwrResult { acuteLoad: number; chronicWeeklyLoad: number; ratio: number; zone: AcwrZone }
 export interface ExerciseProgressionSummary {
   exerciseId: string; exerciseTitle: string; bestE1rmKg: number | null; trend: TrendStatus;
-  suggestedNextWeightKg: number | null; lastTopWeightKg?: number | null; lastTopReps?: number | null; updatedAt: string;
+  suggestedNextWeightKg: number | null; lastTopWeightKg?: number | null; lastTopReps?: number | null; unilateral?: boolean; updatedAt: string;
 }
 export interface RecentWorkoutSummary {
   workoutId: string; title: string; startedAt: string; volumeKg: number; totalSets: number; hasAnomalies: boolean;
@@ -48,7 +48,7 @@ export interface WorkoutExerciseDetail {
   muscleGroup?: string | null; equipmentCategory?: string | null;
   exerciseNotes?: string | null; supersetId?: number | null; restSeconds?: number | null;
   hasAnomalies: boolean; overrideResolution: AnomalyResolution | null;
-  suggestedNextWeightKg?: number | null; trend?: TrendStatus | null;
+  suggestedNextWeightKg?: number | null; trend?: TrendStatus | null; unilateral?: boolean;
   sets: WorkoutSetDetail[];
 }
 export interface WorkoutDetailResponse {
@@ -62,7 +62,7 @@ export interface ExerciseSessionPoint {
   anomalous: boolean; overrideResolution: AnomalyResolution | null;
 }
 export interface ExerciseDetailResponse {
-  exerciseId: string; exerciseTitle: string; bestE1rmKg: number | null; trend: TrendStatus;
+  exerciseId: string; exerciseTitle: string; unilateral?: boolean; bestE1rmKg: number | null; trend: TrendStatus;
   suggestedNextWeightKg: number | null; updatedAt: string | null; sessions: ExerciseSessionPoint[]; flaggedSessions: ExerciseSessionPoint[];
 }
 export interface WeeklyVolumePoint { weekStart: string; totalVolumeKg: number; workoutCount: number }

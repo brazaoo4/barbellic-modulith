@@ -23,6 +23,7 @@ public record DashboardResponse(
         @Nullable Double suggestedNextWeightKg,
         @Nullable Double lastTopWeightKg,
         @Nullable Integer lastTopReps,
+        boolean unilateral,
         Instant updatedAt
     ) {}
 

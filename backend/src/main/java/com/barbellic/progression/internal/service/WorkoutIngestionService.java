@@ -76,7 +76,7 @@ public class WorkoutIngestionService {
             );
             templatesById.putIfAbsent(template.getId(), template);
 
-            BigDecimal calculatedE1rm = computeE1rm(s.setType(), s.weightKg(), s.reps());
+            BigDecimal calculatedE1rm = computeE1rm(s.setType(), s.weightKg(), s.reps(), template.isUnilateral());
 
             WorkoutSet workoutSet = new WorkoutSet(
                 workout,
@@ -233,11 +233,11 @@ public class WorkoutIngestionService {
         return value != null ? BigDecimal.valueOf(value) : null;
     }
 
-    private static BigDecimal computeE1rm(SetType setType, Double weightKg, Integer reps) {
+    private static BigDecimal computeE1rm(SetType setType, Double weightKg, Integer reps, boolean unilateral) {
         if (setType == SetType.WARMUP || weightKg == null || reps == null) {
             return null;
         }
-        OptionalDouble result = StrengthMath.brzyckiE1rm(weightKg, reps);
+        OptionalDouble result = StrengthMath.brzyckiE1rm(weightKg, reps, unilateral);
         if (result.isEmpty()) {
             return null;
         }

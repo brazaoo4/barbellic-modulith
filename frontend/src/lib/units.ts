@@ -16,3 +16,6 @@ export function formatTopSet(weightKg: number | null | undefined, reps: number |
   if (reps != null && reps > 0) return `${reps} reps`;
   return null;
 }
+export function perSideReps(reps: number | null | undefined): number | null {
+  return reps != null && reps > 0 ? Math.max(1, Math.floor(reps / 2)) : null;
+}

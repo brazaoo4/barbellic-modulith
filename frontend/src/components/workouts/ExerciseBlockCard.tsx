@@ -8,7 +8,7 @@ import type { TrendStatus, WorkoutExerciseDetail, WorkoutSetDetail } from "@/lib
 import { SET_TYPE_LABELS } from "@/lib/copy/labels";
 import { duration } from "@/lib/format";
 import { describeNextTarget } from "@/lib/trend";
-import { formatWeight, type Unit } from "@/lib/units";
+import { formatWeight, perSideReps, type Unit } from "@/lib/units";
 import { AnomalyToggle } from "./AnomalyToggle";
 
 function performance(set: WorkoutSetDetail, unit: Unit) {
@@ -26,6 +26,7 @@ export function ExerciseBlockCard({ exercise, unit, optimistic, busy, onChange, 
   const canOverride = exercise.sets.some((set) => set.setType !== "WARMUP");
   const automatic = canOverride && (exercise.hasAnomalies || exercise.overrideResolution !== null || optimistic !== undefined);
   const meta = [
+    exercise.unilateral ? "Unilateral (÷2)" : null,
     exercise.muscleGroup?.replace(/_/g, " "),
     exercise.equipmentCategory?.replace(/_/g, " "),
     exercise.supersetId != null ? `Superset #${exercise.supersetId + 1}` : null,
@@ -48,9 +49,11 @@ export function ExerciseBlockCard({ exercise, unit, optimistic, busy, onChange, 
       <thead><tr><th scope="col">Set</th><th scope="col">Weight &amp; Reps</th><th scope="col">Est. 1RM</th></tr></thead>
       <tbody>{exercise.sets.map((set, i) => {
         const flagged = set.setType !== "WARMUP" && (optimistic ?? set.isAnomaly);
+        const perSide = exercise.unilateral && set.setType !== "WARMUP" ? perSideReps(set.reps) : null;
+        const setMeta = [perSide != null && `${perSide}/side`, set.rpe !== null && `RPE ${set.rpe}`].filter(Boolean).join(" · ");
         return <tr key={set.setId} className={flagged ? "excluded-set" : undefined}>
           <th scope="row">{i + 1}<span className="set-type">{SET_TYPE_LABELS[set.setType]}</span></th>
-          <td>{performance(set, unit)}{set.rpe !== null && <span className="set-type">RPE {set.rpe}</span>}</td>
+          <td>{performance(set, unit)}{setMeta && <span className="set-type">{setMeta}</span>}</td>
           <td>{formatWeight(set.calculatedE1rm, unit)}{flagged && <span className="sr-only"> (excluded)</span>}</td>
         </tr>;
       })}</tbody></table>

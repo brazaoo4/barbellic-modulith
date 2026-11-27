@@ -24,6 +24,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.ObjectMapper;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.DayOfWeek;
 import java.time.Duration;
 import java.time.Instant;
@@ -37,6 +39,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalDouble;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -123,6 +126,7 @@ public class ProgressionDashboardService {
             .map(s -> {
                 UUID exerciseId = s.getId().getExerciseId();
                 ExerciseTemplate tpl = templatesById.get(exerciseId);
+                boolean unilateral = tpl != null && tpl.isUnilateral();
                 WorkoutSetRepository.LatestExerciseTopSetProjection topSet = latestTopSetsByExerciseId.get(exerciseId);
                 Double topWeight = topSet != null && topSet.getTopWeightKg() != null ? topSet.getTopWeightKg().doubleValue() : null;
                 Integer topReps = topSet != null ? topSet.getTopReps() : null;
@@ -131,9 +135,10 @@ public class ProgressionDashboardService {
                     tpl != null ? tpl.getTitle() : "Unknown Exercise",
                     s.getBestE1rmKg() != null ? s.getBestE1rmKg().doubleValue() : null,
                     s.getTrendStatus(),
-                    resolveEffectiveNextWeight(s, topWeight, topReps),
+                    resolveEffectiveNextWeight(s, topWeight, topReps, unilateral),
                     topWeight,
                     topReps,
+                    unilateral,
                     s.getUpdatedAt()
                 );
             })
@@ -307,6 +312,7 @@ public class ProgressionDashboardService {
             WorkoutSetRepository.LatestExerciseTopSetProjection topSet = latestTopSetsByExerciseId.get(key.exerciseId());
             Double topW = topSet != null && topSet.getTopWeightKg() != null ? topSet.getTopWeightKg().doubleValue() : null;
             Integer topR = topSet != null ? topSet.getTopReps() : null;
+            boolean unilateral = template != null && template.isUnilateral();
             exercises.add(new WorkoutDetailResponse.WorkoutExerciseDetail(
                 key.exerciseId(),
                 exerciseTitle,
@@ -318,8 +324,9 @@ public class ProgressionDashboardService {
                 firstSet.getRestSeconds(),
                 blockHasAnomalies,
                 overrideResolution,
-                resolveEffectiveNextWeight(exState, topW, topR),
+                resolveEffectiveNextWeight(exState, topW, topR, unilateral),
                 exState != null ? exState.getTrendStatus() : null,
+                unilateral,
                 setDetails
             ));
         }
@@ -386,15 +393,18 @@ public class ProgressionDashboardService {
             .findFirst()
             .orElse(null);
 
+        boolean unilateral = template.isUnilateral();
         return new ExerciseDetailResponse(
             exerciseId,
             template.getTitle(),
+            unilateral,
             state != null && state.getBestE1rmKg() != null ? state.getBestE1rmKg().doubleValue() : null,
             state != null ? state.getTrendStatus() : TrendStatus.INSUFFICIENT,
             resolveEffectiveNextWeight(
                 state,
                 latestCleanPoint != null ? latestCleanPoint.topWeightKg() : null,
-                latestCleanPoint != null ? latestCleanPoint.topReps() : null
+                latestCleanPoint != null ? latestCleanPoint.topReps() : null,
+                unilateral
             ),
             state != null ? state.getUpdatedAt() : null,
             sessionsOldestFirst,
@@ -405,7 +415,8 @@ public class ProgressionDashboardService {
     private static @Nullable Double resolveEffectiveNextWeight(
         @Nullable ExerciseProgressionState state,
         @Nullable Double topWeightKg,
-        @Nullable Integer topReps
+        @Nullable Integer topReps,
+        boolean unilateral
     ) {
         Double stored = (state != null && state.getSuggestedNextWeightKg() != null)
             ? state.getSuggestedNextWeightKg().doubleValue()
@@ -415,7 +426,7 @@ public class ProgressionDashboardService {
             if (stored == null || (trend == TrendStatus.PLATEAU && stored < topWeightKg)) {
                 return StrengthMath.suggestNextWeight(
                     topWeightKg,
-                    topReps,
+                    StrengthMath.effectiveReps(topReps, unilateral),
                     null,
                     trend,
                     new StrengthMath.RepRange(6, 12),
@@ -568,8 +579,44 @@ public class ProgressionDashboardService {
         anomalyOverride.setResolution(resolution);
         overrideRepository.save(anomalyOverride);
 
-        progressionAnalyzer.recomputeExercise(userId, exerciseId, template.getTitle(), null);
+        progressionAnalyzer.recomputeExercise(userId, exerciseId, template.getTitle(), null, template.isUnilateral());
         evictDashboardCacheAfterCommit(userId);
+    }
+
+    @Transactional
+    public ExerciseDetailResponse toggleExerciseUnilateral(UUID userId, UUID exerciseId, boolean unilateral, int limit) {
+        ExerciseTemplate template = templateRepository.findByIdAndUserId(exerciseId, userId)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Exercise not found"));
+
+        if (template.isUnilateral() != unilateral) {
+            template.setUnilateral(unilateral);
+            templateRepository.save(template);
+
+            List<WorkoutSet> sets = workoutSetRepository.findByWorkoutUserIdAndExerciseId(userId, exerciseId);
+            for (WorkoutSet set : sets) {
+                if (set.getSetType() == SetType.WARMUP || set.getWeightKg() == null || set.getReps() == null) {
+                    set.setCalculatedE1rm(null);
+                    continue;
+                }
+                OptionalDouble result = StrengthMath.brzyckiE1rm(
+                    set.getWeightKg().doubleValue(),
+                    set.getReps(),
+                    unilateral
+                );
+                set.setCalculatedE1rm(
+                    result.isPresent()
+                        ? BigDecimal.valueOf(result.getAsDouble()).setScale(2, RoundingMode.HALF_UP)
+                        : null
+                );
+            }
+            workoutSetRepository.saveAll(sets);
+            workoutSetRepository.flush();
+
+            progressionAnalyzer.recomputeExercise(userId, exerciseId, template.getTitle(), null, unilateral);
+            evictDashboardCacheAfterCommit(userId);
+        }
+
+        return getExerciseDetail(userId, exerciseId, limit);
     }
 
     private void evictDashboardCacheAfterCommit(UUID userId) {

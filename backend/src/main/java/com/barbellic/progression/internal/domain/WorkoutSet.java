@@ -135,6 +135,7 @@ public class WorkoutSet {
     public Integer getDurationSec() { return durationSec; }
     public BigDecimal getDistanceMeters() { return distanceMeters; }
     public BigDecimal getCalculatedE1rm() { return calculatedE1rm; }
+    public void setCalculatedE1rm(BigDecimal calculatedE1rm) { this.calculatedE1rm = calculatedE1rm; }
     public boolean isAnomaly() { return anomaly; }
     public void setAnomaly(boolean anomaly) { this.anomaly = anomaly; }
     public String getExerciseNotes() { return exerciseNotes; }

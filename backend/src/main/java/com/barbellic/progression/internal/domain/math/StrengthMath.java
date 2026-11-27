@@ -13,6 +13,13 @@ public final class StrengthMath {
 
     private StrengthMath() {}
 
+    public static int effectiveReps(int loggedReps, boolean unilateral) {
+        if (loggedReps <= 0) {
+            return 0;
+        }
+        return unilateral ? Math.max(1, loggedReps / 2) : loggedReps;
+    }
+
     public static OptionalDouble brzyckiE1rm(double weightKg, int reps) {
         if (weightKg <= 0 || reps < 1 || reps > MAX_RELIABLE_REPS) {
             return OptionalDouble.empty();
@@ -21,6 +28,10 @@ public final class StrengthMath {
             return OptionalDouble.of(weightKg);
         }
         return OptionalDouble.of(weightKg * 36.0 / (37.0 - reps));
+    }
+
+    public static OptionalDouble brzyckiE1rm(double weightKg, int reps, boolean unilateral) {
+        return brzyckiE1rm(weightKg, effectiveReps(reps, unilateral));
     }
 
     public static double suggestNextWeight(
