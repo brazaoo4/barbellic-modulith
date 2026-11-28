@@ -4,6 +4,25 @@ An event-driven strength training analytics platform, Hevy workout sync engine, 
 
 ---
 
+## Introduction & Motivation
+
+### Why I Built This
+I wanted a practical, domain-driven project built around my own strength-training data (syncing workouts from Hevy, tracking estimated 1RM and ACWR workload, and catching logging typos like `225kg` instead of `22.5kg`) while practicing production-style Java and Spring architecture end-to-end.
+
+### Why These Technologies
+- **Java 25 & Spring Modulith:** Enforces strict compile-time and test-time module boundaries (`identity`, `ingestion`, `progression`, `coach`, `notification`) inside a single deployable unit, avoiding premature microservice complexity while taking advantage of Java 25 records and virtual threads.
+- **PostgreSQL, Flyway & Apache Kafka (Transactional Outbox):** Keeps business state and domain events atomic in one database transaction before relaying asynchronously to Kafka with dead-letter topic (`.dlt`) isolation.
+- **MongoDB, Redis, Resilience4j & Spring AI:** Uses purpose-built stores where they fit best (MongoDB for AI coaching context/reports, Redis for token/dashboard caching), wraps external Hevy/AI calls with circuit breakers and rate limiters, and supports multiple AI providers (`Gemini`, `Groq`, `OpenAI`, `Ollama`, or `PROMPT_PACK_ONLY`).
+- **Next.js 16 PWA:** Provides a responsive, offline-capable frontend proxied cleanly to the Spring Boot API.
+
+### How AI Was Used
+Most of the backend codebase was written by me—including the core domain logic, module boundaries, data contracts, security/encryption design, and verification—with AI coding assistants used selectively for scaffolding, exploring Spring Modulith 2.1 / Spring AI / Resilience4j patterns, expanding test coverage, and drafting documentation. The Next.js frontend was completely built by AI under my direction.
+
+### Goals & What's Next
+The main goal of `barbellic-modulith` was to serve as a hands-on reference architecture for modular monoliths, event-driven outbox pipelines, and resilient API ingestion. Because running PostgreSQL, MongoDB, Redis, and Kafka together is intentionally heavyweight for a personal workout tracker, **I plan to follow this up with a simplified, more realistic version** that keeps the core analytics and clean modular structure with a leaner infrastructure footprint for everyday self-hosting.
+
+---
+
 ## Architecture Overview
 
 Barbellic is structured as a modular monolith (`backend/`) paired with a standalone Next.js App Router PWA (`frontend/`), backed by four specialized infrastructure services in `compose.yaml`:
