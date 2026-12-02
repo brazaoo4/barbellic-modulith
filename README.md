@@ -2,6 +2,12 @@
 
 An event-driven strength training analytics platform, Hevy workout sync engine, progression tracker, and AI coaching assistant — built as a **Spring Modulith** reference architecture (`backend/`) with a **Next.js 16 PWA** frontend (`frontend/`).
 
+## App Showcase
+
+[![Three Barbellic mobile screens: the dashboard with training load and weekly volume, bench press progression with a chart and next target, and a workout review with flagged sets.](docs/assets/app-showcase.webp)](docs/assets/app-showcase.webp)
+
+Captured with sample workout data. Select the image to view it full size.
+
 ---
 
 ## Introduction & Motivation
